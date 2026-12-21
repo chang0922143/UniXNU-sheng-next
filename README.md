@@ -1,133 +1,157 @@
-# UniXNU sheng
+# UniXNU sheng 私有开发仓库（中文说明）
 
-Device support for Xiaomi Pad 6S Pro 12.4 (`sheng`, Qualcomm SM8550).
-This board inherits from [UniXNU-sm8550-common](https://github.com/UniXNU/UniXNU-sm8550-common)
-and builds macOS 27.3 (`--os macos`), iPadOS 27 (`--os 27`), iPadOS 26 (`--os 26`),
-and iPadOS 17 (`--os 17`) from one branch.
+这是小米平板 6S Pro 12.4 英寸（代号 `sheng`，高通 SM8550）运行 macOS 27.3 的
+**私有开发副本**。本仓库由 `chang0922143` 维护，用于保存自己的修复和构建配置；
+它不是 UniXNU 官方仓库，也不是 GitHub 意义上与上游关联的公开 fork。
 
-## Page Size and GPU Defaults
+设备配置是 **12GB 内存 + 512GB 存储**，当前目标是 **macOS 27.3（26C5035r）、
+16 KiB CPU 页 / 4 KiB GPU 页、NativeMetal GPU 后端**。
 
-- **16 KiB CPU + 4 KiB GPU hybrid (default)**: `configs/sheng_macos_defconfig` and
-  `configs/sheng_ipados27_defconfig` enable `CONFIG_XNU_ARM64_16K_PAGES=y` (and
-  `CONFIG_XNU_NATIVE_CS_HASH_CACHE=n`) while Adreno 740 keeps 4 KiB GPU SMMU
-  page tables. Default macOS `vm_compression_limit` is `163840` (2.5 GiB at 16 KiB/page).
-- **Optional 4 KiB CPU**: `configs/sheng_macos_4k_defconfig` and
-  `configs/sheng_ipados27_4k_defconfig` keep `CONFIG_XNU_ARM64_16K_PAGES=n` and
-  `CONFIG_XNU_NATIVE_CS_HASH_CACHE=y` (`scripts/package.sh --page-size 4k`).
-  iPadOS 26 and iPadOS 17 remain 4 KiB CPU (`configs/sheng_ipados26_defconfig`,
-  `configs/sheng_defconfig`).
-- **NativeMetal mainline GPU backend**: `board.toml` selects `gpu_backend = "native"`
-  (`NativeMetal`) by default. Pass `--gpu-backend m2v` only for legacy `metal2vulkan`/Turnip
-  comparison builds.
+> 重要：这是一套仍处于开发中的硬件移植，能进桌面不代表所有功能已经稳定。
+> 代码修复提交、云端编译成功、真机验证通过是三件不同的事，下面会分别标明。
 
-## Repository Layout
+## 1. 两个分支分别是什么
 
-| Path | Contents |
+| 分支 | 用途 |
 | --- | --- |
-| `porting.toml` | Subsystem inputs, findings, evidence, and completion criteria |
-| `board.toml` | Board configuration, OS overrides, component list, and payload sizing |
-| `feeds.toml` | Pinned SoC source (`UniXNU-sm8550-common`) |
-| `configs/` | `sheng_macos[_4k]_defconfig`, `sheng_ipados27[_4k]_defconfig`, `sheng_ipados26_defconfig`, `sheng_defconfig` |
-| `dts/sheng.dts` | Memory map, CPU selection, display, and peripheral DTS |
-| `patches/` | Board kernel patches (`xnu-12377/series` for OS 27, `xnu/series` for OS 17) |
-| `proprietary-files.txt` | Pinned vendor firmware hashes (extracted locally, never committed) |
-| `package/` | Board probes, SM8550 DPU 9.0 backend, keyboard cover, fingerprint, audio, battery, and diagnostics |
-| `hal/` | macOS CoreAudio AudioServerPlugIn (`ShengAudioPlugIn`) |
-| `scripts/` | Build, packaging, firmware staging, and host regression scripts |
+| `main` | 干净的同步基线：跟随上游 `UniXNU/UniXNU-sheng` 的 `main`，再加上本仓库的中文说明。这里不放我们自己的功能补丁。 |
+| `fix/macos-12gb` | **我们实际用来修 bug、跑云端编译的分支**。它基于最新的 `main`，目前额外包含一个麦克风采集修复。 |
 
-## Submodules and Components
+同步上游时先更新 `main`，再把 `fix/macos-12gb` 变基到新的 `main`。
+这样私有仓库既有上游的新修复，也保留我们自己的提交。
 
-This repository carries the board driver submodules:
+GitHub 上查看我们的改动：
 
-- `drivers/ShengUfs` (UFS storage, RPMB transfer, WriteBooster, 16K-safe DPU SMMU)
-- `drivers/ShengHidInput` (HID touch, buttons, and Consumer Control power/volume keys)
-- `drivers/ShengNovatekTouch` (NT36532E TDDI finger touch)
-- `drivers/ShengPreflight` (UEFI preflight checks)
-- `drivers/Ath12kWifi` (WCN7850 Wi-Fi PCIe/MHI/net stack)
-- `drivers/QcaBluetooth` (WCN7850 Bluetooth UART14/HCI stack)
-- `drivers/QcomDwc3` (USB XDCI/XHCI controller)
-- `drivers/QcomIris` (SM8550 Iris VPU decoder and VideoToolbox paravirt host)
+- 切到 `fix/macos-12gb` 分支看代码。
+- 打开 `main ← fix/macos-12gb` 的 Compare 页面，应该显示领先 1 个提交、只改两个文件。
+- 页面上的绿色 **Create pull request** 只是在私有仓库内部合并，不会提交给官方。
 
-Shared components come from `UniXNU` and `UniXNU-sm8550-common`, including
-`NativeMetal`, `Adreno740`, `GopFramebuffer`, `NativeIOA2Audio` (pure-kernel
-IOAudio2 audio on iPadOS 27; macOS 27 uses stock Dolby DAP + CS35L43 HALO DSP +
-CoreAudio HAL), `AppleKeyStoreState`, `SoftwareAES`, `VerifiedRoot`, and `Sm8550Platform`.
+## 2. 目前我们自己修了什么
 
-## Payload Sizes
+### 已提交代码：12GB sheng 麦克风默认无声
 
-- **macOS 27.3 (`macos-27.3-26C5035r`)**: 256 MiB FAT payload volume (`size_mib = 256`), 6 GiB managed high-memory window (`owned_memory_size = 0x180000000`) compatible across 8/12/16 GiB units.
-- **iPadOS 27 (`ipados-27.0.1-24A446`)**: 256 MiB FAT payload volume (`size_mib = 256`).
-- **iPadOS 26 (`ipados-26.2-23F84`)**: 192 MiB FAT payload volume (`size_mib = 192`).
-- **iPadOS 17 (`ipados-17.0-21A5248v`)**: 208 MiB FAT payload volume (`size_mib = 208`).
+- 提交标题：`fix(audio): default to 2 ms on macOS when microphone capture is enabled`
+- 作者：YF-97（移植自上游开放 PR
+  [#273](https://github.com/UniXNU/UniXNU-sheng/pull/273)，保留了原作者）。
+- 修改文件：`package/AudioProbe.cpp`、`porting.toml`。
+- 问题原因：macOS 上启用麦克风（`audio=4`）时，默认 1ms 周期在 48kHz 单声道
+  S16 下每槽是 96 字节，奇数槽相对 64 字节 Hexagon 缓存行边界偏移 32 字节，
+  采集端点返回参数错误，电平一直为零。
+- 修复方式：macOS 上当 `audio` 模式包含麦克风时默认改用 **2ms（192 字节）周期**；
+  纯播放仍是 1ms；显式传入 `audio-period-ms` 时仍以用户参数为准；增加编译期对齐检查。
 
-## Building and Packaging
+**验证状态：**
 
-> [!WARNING]
-> **Default Account & Password**: When `UNIXNU_LAB_PASSWORD` is not set in GitHub Secrets, CI creates the local administrator account `unixnu` with the public default password **`password`**, skips Setup Assistant (OOBE), and enables auto-login. **Change this password immediately after your first login.**
+| 检查 | 状态 |
+| --- | --- |
+| 补丁已进入 `fix/macos-12gb` 并推到私有 GitHub | 已完成 |
+| 代码差异检查、与上游 PR 的 patch 标识一致 | 已完成 |
+| 私有仓库运行 `package` 编出带修复的新镜像 | **尚未运行** |
+| 新镜像上机测试麦克风录音和扬声器播放 | **尚未验证** |
 
-Forking and running `.github/workflows/package.yml` works **with zero required secrets**:
+上游的真机证据是：原内核只增加 `audio-period-ms=2` 启动参数后，12GB sheng 的
+麦克风输入恢复；PR 的新二进制当时尚未上机。因此我们的提交属于**已提交修复、待构建验证**。
+只刷旧包不会获得这项修复。
 
-- `unique_chip_id` (optional input / `UNIXNU_UNIQUE_CHIP_ID` secret): defaults to public `00000001` in both CI and `scripts/package.sh`. On macOS 27.3, `aks-data-identity=2` generates and persists a unique per-device AKS identity in `/private/var/.unixnu-aks-identity-v1` on first boot. Set the input or secret to give a device its own Wi-Fi/Bluetooth MAC and platform seed.
-- `data_size_gib` (optional input): overrides `[payload.runtime] data_gib` (default `210` GiB on macOS 27.3, `215` GiB on iPadOS 27) when creating a new installation Data seed. If a cached seed already exists for the same seed/OS/page-size key, CI preserves it instead of overwriting existing data.
-- `init_data` (default `true`): creates a new installation Data seed automatically when no cached seed exists, and preserves the cached seed on subsequent runs.
-- `header_version = 4` with `embed_ramdisk_in_kernel = true`: produces HyperOS 3 ABL-compatible Android boot header v4 images (`boot-8gb.img`, `boot-12gb.img`, `boot-16gb.img`).
+## 3. 怎么用 GitHub 云端 Mac 编译
 
-Run `scripts/package.sh` locally from this repository:
+不需要本机 Mac，也不需要把私有仓库改成公开。构建使用你账号下这个私有仓库的
+GitHub Actions，由 GitHub 提供的 macOS runner 执行，消耗你账号的配额。
 
-```sh
-# macOS 27.3 (default 16K/4K hybrid + NativeMetal + v4 header)
-scripts/package.sh --os macos --uefi ../uefi-sheng
+1. 登录 GitHub 账号 `chang0922143`，打开本仓库。
+2. 点顶部 **Actions**（工作流）。
+3. 左侧点 **package**（打包固件的工作流，不是只检查文档的 `Device documentation`）。
+4. 点右侧 **Run workflow**。
+5. **Use workflow from** 选择 `fix/macos-12gb`，不要选 `main`，否则编出的还是没修麦克风的基线。
+6. 按下表填写参数，然后点绿色 **Run workflow** 开始。
 
-# iPadOS 27 (default 16K/4K hybrid + NativeMetal + pure-kernel NativeIOA2Audio)
-scripts/package.sh --os 27 --uefi ../uefi-sheng
+| 英文输入项 | 填什么 | 含义 |
+| --- | --- | --- |
+| `os` | `macos` | 编译 macOS 27.3，不是 iPadOS |
+| `page_size` | `16k` | 16 KiB CPU 页 + 4 KiB GPU 页 |
+| `ram` | `12gb`（或 `all`） | 12GB 内存版本；`all` 会同时编 8/12/16GB 三套 |
+| `init_data` | 首次保持 `true` | 没有旧 Data 种子时创建新的安装种子 |
+| `data_size_gib` | 首次留空 | 默认 210 GiB；只在新建 Data 时改变大小 |
+| `unique_chip_id` | 可留空或填 8 位十六进制 | 留空使用仓库 Secret，再没有则用公开默认 `00000001` |
+| `unixnu_ref` | 留空 | 使用上游最新的 UniXNU 核心；需要固定版本时填提交 SHA |
 
-# Optional 4 KiB CPU build for macOS 27.3 or iPadOS 27
-scripts/package.sh --os macos --page-size 4k --uefi ../uefi-sheng
+建议进入 **Settings → Secrets and variables → Actions**，添加仓库 Secret
+`UNIXNU_LAB_PASSWORD` 作为管理员账号 `unixnu` 的初始密码。未设置时上游会使用
+公开默认密码 `password`、自动登录并跳过首次设置；首次进入系统后应马上改密码。
 
-# Custom Data volume size and optional platform seed
-UNIXNU_DATA_GIB=128 UNIXNU_UNIQUE_CHIP_ID=<8 hex digits> scripts/package.sh --os macos --init-data --uefi ../uefi-sheng
+构建完成后，在本次运行的页面底部 **Artifacts**（构建产物）区域下载。
+只编 12GB 时产物名称类似 `images-macos-16k-12gb`；选 `all` 时名称是
+`images-macos-16k`，解压后选 **`boot-12gb.img`**。本工作流上传的是启动镜像、
+payload、内核和构建清单；`installation-seed-*` 是 Data 种子备份，不是完整的
+`userdata-root.img`。上游默认产物只保留 1 天，下载后请自己保存。
 
-# Dry run or preflight check without building
-scripts/package.sh --os macos --dry-run
-scripts/package.sh --os 27 --check --no-deps
-```
+私有仓库免费额度的存储空间有限，完整镜像可能很大。若上传阶段因配额失败，
+先看本次运行的日志和账号 Actions 用量，不要盲目重复触发。
 
-Key options:
+## 4. 仓库里每个目录是干什么的
 
-- `--os macos|27|26|17`: selects the OS profile (`macos` aliases `macos-27`).
-- `--page-size 16k|4k`: selects 16 KiB CPU + 4 KiB GPU hybrid (default for `macos`/`27`) or 4 KiB CPU.
-- `--gpu-backend native|m2v`: selects `NativeMetal` (default) or legacy `metal2vulkan`.
-- `--ram 8gb|12gb|16gb|all`: selects the UEFI RAM memory-map target (default `8gb`).
-- `--unixnu <path>`: overrides the `UniXNU` checkout path (or set `UNIXNU_ROOT`).
-- `--uefi <path>`: path to `uefi-sheng`.
-- `--init-data`: creates a new installation Data seed if none exists.
-- `--skip-extract`: skips `extract-files.py` (do not use for full hardware packages; Touch/Keyboard/Video/Auth firmware are fetched automatically via `proprietary-files.txt`).
+| 路径 | 中文说明 |
+| --- | --- |
+| `board.toml` | 平板总配置：内存、屏幕、外设、内核启动参数、各系统覆盖项 |
+| `configs/` | 内核配置文件；`sheng_macos_defconfig` 是 macOS 16K 配置 |
+| `dts/sheng.dts` | 设备树：内存布局、CPU、屏幕和外围硬件描述 |
+| `patches/` | 内核补丁，让非 Apple 硬件能跑 macOS |
+| `package/` | 我们最常改的板级驱动：音频、电池、屏幕、触控、相机等源码 |
+| `package/AudioProbe.cpp` | 本次修复涉及的声音硬件初始化和录音/播放服务 |
+| `porting.toml` | 各硬件模块的实现状态、已知限制和验证记录 |
+| `drivers/` | 独立驱动子模块：存储、触控、Wi-Fi、蓝牙、USB、视频解码、相机 |
+| `hal/` | macOS 用户态声音驱动插件 |
+| `scripts/` | 打包、提取固件、生成镜像和主机测试脚本 |
+| `.github/workflows/` | 云端自动构建和检查流程 |
+| `docs/` | 由 `porting.toml` 生成的设备记录文档，主要是英文 |
+| `README.en.md` | 保留的上游英文 README，方便对照原文 |
 
-Outputs are written under `<UniXNU>/out/sheng/<os_profile>/<config>/`:
-`boot/boot.img`, `boot/boot-<ram>gb.img`, `payload/payload.img`, `kernel/kernel.macho`, and `package.manifest.json`.
+源码里的函数名、文件名、Git 提交标题和大部分注释是英文，这是为了能和上游同步。
+阅读代码时看本文件的中文导览即可；报错和日志保留原文，方便搜索和提 issue。
 
-## Flashing
+## 5. 当前已知问题（挑选会影响日常使用的）
 
-1. Prepare the tablet partitions following the [dual-system partition guide](https://unixnu.com/porting/dual-system-partition).
-2. From the completed GitHub Actions run, download the `images-<os>-<page_size>` artifact (or use the local outputs above) and choose the image matching your RAM SKU:
-   - `boot-8gb.img` (8 GiB RAM)
-   - `boot-12gb.img` (12 GiB RAM)
-   - `boot-16gb.img` (16 GiB RAM)
-   All three use Android boot header v4 with the `UNXNFAT1` payload embedded directly inside the kernel image.
-3. Reboot the tablet into fastboot mode and boot or flash the matching image:
+| 方面 | 目前的问题或未完成项 |
+| --- | --- |
+| 启动 | 对 HyperOS 厂商固件版本敏感；有 12GB 机型报告菜单找不到启动项、冷启动回到 Fastboot、OS4 固件启动前黑屏。 |
+| 麦克风 | 默认 1ms 周期无声；我们的分支已改为 2ms，等待新镜像上机确认。 |
+| 声音 | 部分场景偏刺耳，缺少完整扬声器均衡和保护。 |
+| Wi-Fi / 稳定性 | 有人报告 `als=2` 与 Wi-Fi 冲突、`dpu-ubwc=2` 掉帧、AirDrop/AWDL 卡顿和偶发冻结；吞吐、抖动、发热仍待验收。 |
+| 键盘盖 / 触控板 | 指针约每秒卡一次；控制器睡眠恢复、静音灯、动态背光还不完整。 |
+| 蓝牙 | 通话/HFP 麦克风、睡眠唤醒、功耗和恢复未完整验证。 |
+| USB | 持续大文件传输、Mac 安装 App、Host 外设枚举未验收。 |
+| 电源 / 充电 | 部分固件属性 ID 不同会导致电量读错或键盘盖阻断充电；无认证时可能限制到约 2A；低电量关机曾有 panic 记录。 |
+| 视频 / 相机 | 硬件解码已有，硬件视频编码还缺；相机前后摄切换仍要复验。 |
+| 安全 | AKS/SecureToken、锁屏认证仍不完整；部分实验环境自动登录。 |
 
-```sh
-# Temporary test boot without modifying the boot partition
-fastboot boot boot-8gb.img
+更细的实时状态看 `porting.toml` 和上游
+[Issues](https://github.com/UniXNU/UniXNU-sheng/issues)。开放 issue 是有人报告的问题，
+不等于是每台 12+512 都会发生的必然结果。
 
-# Or flash to your active boot slot (replace boot_a with boot_b if needed)
-fastboot flash boot_a boot-8gb.img
-```
+## 6. 本地源码与本仓库的关系
 
-4. On first boot, macOS skips Setup Assistant (OOBE), logs in automatically as `unixnu` (default password `password`), and persists a unique AKS identity in `/private/var/.unixnu-aks-identity-v1`. Change the account password right after login.
+本机副本位于 `D:\归档\小米pad6spro刷mac\UniXNU-sheng-private`。
 
-## Development Record
+- `private` 远程指向这个私有 GitHub 仓库。
+- `upstream` 远程指向官方 `UniXNU/UniXNU-sheng`，只用于拉取更新。
+- `baseline` 远程指向原来的公开 fork，保留作对照，不用来发布私有改动。
+- 本地备份标签 `backup/main-before-sync` 和 `backup/fix-before-sync` 保存了
+  同步上游前的提交，仅用于回滚。
 
-Maintain [porting.toml](porting.toml) with every subsystem change. Run
-`porting-record.py check` from `UniXNU` and the host test scripts under
-`scripts/check-*-host.py` before opening a pull request.
+同步步骤：先切到 `main`，从 `upstream/main` 快进拉取并推到 `private/main`；
+再切到 `fix/macos-12gb` 执行 `git rebase main`，检查补丁后用
+`git push --force-with-lease private fix/macos-12gb` 更新私有修复分支。
+
+如果要改上游公共核心仓库 `UniXNU/UniXNU` 或某个驱动子模块，需要另外 fork
+对应仓库，并修改本仓库 workflow 的检出地址；只改本仓库的 `package/`、
+`board.toml`、`scripts/package.sh` 等板级文件时，现有 workflow 会直接使用这里的代码。
+
+## 7. 上游与许可
+
+- 上游板级仓库：<https://github.com/UniXNU/UniXNU-sheng>
+- 上游核心仓库：<https://github.com/UniXNU/UniXNU>
+- 上游 UEFI 仓库：<https://github.com/UniXNU/uefi-sheng>
+- 项目资料与设备支持表：<https://unixnu.com>
+
+苹果 IPSW、厂商固件不存放在 Git 仓库中，由构建流程按清单获取或从本机提取。
+代码遵循各上游仓库的许可；本文件只增加中文使用说明，不改变第三方源码的版权归属。

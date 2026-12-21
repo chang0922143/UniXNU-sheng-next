@@ -15,7 +15,7 @@
 | 分支 | 用途 |
 | --- | --- |
 | `main` | 干净的同步基线：跟随上游 `UniXNU/UniXNU-sheng` 的 `main`，再加上本仓库的中文说明。这里不放我们自己的功能补丁。 |
-| `fix/macos-12gb` | **我们实际用来修 bug、跑云端编译的分支**。它基于最新的 `main`，目前额外包含一个麦克风采集修复。 |
+| `fix/macos-12gb` | **我们实际用来修 bug、跑云端编译的分支**。它基于最新的 `main`，目前额外包含 4 个从上游已定位修复中移植的提交。 |
 
 同步上游时先更新 `main`，再把 `fix/macos-12gb` 变基到新的 `main`。
 这样私有仓库既有上游的新修复，也保留我们自己的提交。
@@ -23,12 +23,26 @@
 GitHub 上查看我们的改动：
 
 - 切到 `fix/macos-12gb` 分支看代码。
-- 打开 `main ← fix/macos-12gb` 的 Compare 页面，应该显示领先 1 个提交、只改两个文件。
+- 打开 `main ← fix/macos-12gb` 的 Compare 页面，应该显示领先 4 个提交、改动 5 个文件。
 - 页面上的绿色 **Create pull request** 只是在私有仓库内部合并，不会提交给官方。
 
 ## 2. 目前我们自己修了什么
 
-### 已提交代码：12GB sheng 麦克风默认无声
+以下 4 个提交都来自上游已经给出明确原因和补丁的开放 PR。我们只挑选改动小、范围清楚、
+能直接验证的修复，保留原作者提交；每个提交在新分支上的哈希会随变基变化，通过提交标题和
+PR 编号对应即可。
+
+| 提交标题 | 原作者 | 上游 PR | 改的文件 | 修复什么问题 |
+| --- | --- | --- | --- | --- |
+| `fix(audio): default to 2 ms on macOS when microphone capture is enabled` | YF-97 | [#273](https://github.com/UniXNU/UniXNU-sheng/pull/273) | `package/AudioProbe.cpp`、`porting.toml` | 启用麦克风时默认 1ms 槽长不对齐导致录音无声 |
+| `fix(power): clear PMIC bootloader reboot reason on clean restart/shutdown` | meqinxi-hub | [#200](https://github.com/UniXNU/UniXNU-sheng/pull/200) | `package/BootReset.c` | 正常重启/关机后旧的 Fastboot 标志残留，正常重启却掉进 Fastboot |
+| `fix(bluetooth): answer power requests while sleep-quiesced` | withered | [#260](https://github.com/UniXNU/UniXNU-sheng/pull/260) | `package/BluetoothProbe.cpp` | 合盖启动/睡眠时蓝牙工作线程不回应电源请求，`bluetoothd` 一直等待 |
+| `fix(dp): retry dpWorker wake while display standby holds clocks gated` | huanmeng | [#247](https://github.com/UniXNU/UniXNU-sheng/pull/247) | `package/ShengDp.cpp` | 显示待机时钟门控期间唤醒等待失败被忽略，仍继续访问外部显示 DP 硬件；现在会重新唤醒并延时重试 |
+
+四个修复合计只改 5 个文件、`+66 / -12` 行，没有改内核主体、没有改 GPU 固件、
+没有引入新的驱动模块，也没有调整 Wi-Fi、亮度或超频等硬件工作参数。
+
+### 修复 1：12GB sheng 麦克风默认无声
 
 - 提交标题：`fix(audio): default to 2 ms on macOS when microphone capture is enabled`
 - 作者：YF-97（移植自上游开放 PR
@@ -52,6 +66,35 @@ GitHub 上查看我们的改动：
 上游的真机证据是：原内核只增加 `audio-period-ms=2` 启动参数后，12GB sheng 的
 麦克风输入恢复；PR 的新二进制当时尚未上机。因此我们的提交属于**已提交修复、待构建验证**。
 只刷旧包不会获得这项修复。
+
+### 修复 2：正常重启/关机却掉进 Fastboot
+
+- 启用 `uefi-watchdog=1` 时，引导程序会预先在 PMIC `SDAM48` 写入“要求回 Fastboot”的原因，
+  便于真死机/看门狗复位时回到 Fastboot 救机。
+- 原代码在系统主动“重启”或“关机”时没有清除这个原因，所以正常重启也被当成故障，
+  直接回到 Fastboot 或双系统菜单，进不了正常启动路径。
+- 修复在 macOS 的 `platform_halt_restart()` 中，仅当请求是正常重启（`kPERestartCPU`）
+  或正常关机（`kPEHaltCPU`）时，用内核已映射的 SPMI 通道清除该启动原因；真挂起时
+  仍保留看门狗回 Fastboot 的救机路径。
+- 上游 PR 报告在 16GB/1TB sheng、macOS 27.3 上做过整机测试：正常重启可回正常启动路径，
+  人为挂起仍能回 Fastboot。我们的 12GB 镜像尚未上机确认。
+
+### 修复 3：合盖或睡眠时蓝牙电源请求卡住
+
+- 蓝牙工作线程进入 `sleep_requested` 后会先静默传输并停等在 `waitUntil(..., UINT64_MAX)`。
+- 原代码不再处理 `bt.power_request`，此时 `bluetoothd` 若同步请求开/关电源就会一直阻塞到唤醒。
+- 修复让线程在睡眠停等前取出并回应挂起的请求：硬件仍供电时回复成功但仍不打开 UART14；
+  请求关闭时执行下电并清除“睡眠时由我们门控”的状态；硬件未供电时不贸然唤醒 Wi-Fi/蓝牙电源轨。
+- 上游 PR 报告在 sheng macOS 27.3 真机合盖启动和睡眠/唤醒测试中不再卡住。我们仍需新版镜像复验。
+
+### 修复 4：显示待机时外部显示线程忽略唤醒失败
+
+- `dpWorker` 原先丢弃 `sheng_display_standby_wait_awake()` 的布尔返回值，即使显示子系统仍在
+  待机、时钟被门控，也会继续睡 150ms 后访问 DP 硬件。
+- 现在返回 `false` 时会重新置位 `wakePending`、等待 50ms 后重试；确认可访问且系统未睡眠后
+  才继续原来的外部显示探测/配置。
+- 这条主要影响插入 USB-C 外接显示器以及睡眠唤醒；上游只有主机测试和合并试验配置的经验，
+  独立提交没有单独上机报告，因此它属于四项里验证强度最低的一项，保留为待真机观察。
 
 ## 3. 怎么用 GitHub 云端 Mac 编译
 

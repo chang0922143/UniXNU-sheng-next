@@ -595,6 +595,13 @@ revision = "3c5ab850656e1066d92490c3152f4dea51afe5e3"
 command = "xcrun size -m && python3 scripts/check-sensors-fastrpc-host.py && python3 scripts/check-qsh-als-host.py && python3 scripts/check-qrtr-host.py && python3 scripts/check-log-formats.py"
 result = "Moved ShengSensorsVfs.h static config/prefix/dir strings and QcomFastrpcListener.h kPath into __DATA,__firmware on macOS (__DATA_CONST,__const on other Darwin) to free ~1.5 KiB from __PRELINK_TEXT vs the 688 B (0x2b0) shortfall (0x1db2b0 vs 0x1db000 whole pages in CI run 50604889806); all host suites PASS."
 
+[[area.evidence]]
+kind = "source"
+reference = "https://github.com/UniXNU/UniXNU-sheng/pull/247"
+revision = "cf443ce2d24e0e85f62a5f086cbd51ebfa2e08dc"
+command = "Private branch fix/macos-12gb backports the dpWorker wait_awake retry"
+result = "When sheng_display_standby_wait_awake() returns false because display standby holds the clocks gated, dpWorker now re-arms wakePending and retries after 50 ms instead of proceeding to external-display register access. Upstream reported host suites passing and an equivalent retry exercised in a combined standby build; this private branch still requires its own rebuilt-image hardware check."
+
 [[area]]
 id = "input"
 status = "implemented"
@@ -1153,6 +1160,13 @@ revision = "80f5551caab4f028bbdd38b1ee5640125166fe2b"
 command = "python3 scripts/build-bluetooth-userspace.py --help; QcaBluetooth#10 tools/build-*.py --help"
 result = "Bumped drivers/QcaBluetooth to 2e10ce0cb3282d24ba511dc3ac11b9d108ec2073 (UniXNU/QcaBluetooth#10) and forwarded --pagesize (default UNIXNU_PAGE_SIZE, fallback 16384) to build-userland.py for 16 KiB macOS AirDrop/Bluetooth codesigning. Python AST and --help checks PASS."
 
+[[area.evidence]]
+kind = "source"
+reference = "https://github.com/UniXNU/UniXNU-sheng/pull/260"
+revision = "ca7d56825f7646af11e564f2553b01bf9ce9f9da"
+command = "Private branch fix/macos-12gb backports the Bluetooth sleep-quiesced power request fix"
+result = "While bt.sleep_requested parks the worker, pending power requests are now consumed and answered without ungating UART14 or waking the WCN rails: on while already powered replies success, off performs powerOff and clears sleep_gated_by_us, and on while unpowered replies -EAGAIN. Upstream reported check-wcn-power.py and check-log-formats.py PASS and real sheng macOS 27.3 lid-closed boot plus sleep/wake cycles no longer stalled bluetoothd; this private branch still requires its own rebuilt-image hardware check."
+
 
 
 [[area]]
@@ -1705,6 +1719,13 @@ reference = "package/GpuPowerProbe.cpp"
 revision = "b8c1396383bb40137a742ad811440babead85dcd"
 command = "python3 scripts/check-gpu-dcvs-policy-host.py && python3 scripts/check-log-formats.py"
 result = "Restored mainline GPU DCVS defaults (active-min=1, idle-ms=80, boost-ms=0, hid-boost=0, 85% top, 1.1x need_mhz, 4+hold step-down) while preserving desktop display_wake and 1 C thermal hysteresis; all host tests PASS."
+
+[[area.evidence]]
+kind = "source"
+reference = "https://github.com/UniXNU/UniXNU-sheng/pull/200"
+revision = "d2821d45d833ee26ba0052e389e9556b7b2c6664"
+command = "Private branch fix/macos-12gb backports the clean restart/shutdown PMIC reason clear"
+result = "platform_halt_restart() now clears the pre-armed PMIC SDAM48 bootloader reboot reason only for clean restart (kPERestartCPU) or halt (kPEHaltCPU), preserving the genuine watchdog-to-Fastboot recovery path. Upstream reported on-device sheng macOS 27.3 checks passing for clean restart and hang recovery; this private branch still requires its own rebuilt-image hardware check."
 
 [[area]]
 id = "packaging"

@@ -49,6 +49,10 @@ jobs:
     if: ${{ !inputs.export_build_inputs }}
     runs-on: macos-26
     timeout-minutes: 360
+    # 完整包约 14 GB，超过免费账户 500 MB 的 Actions 产物额度，
+    # 因此改用 GitHub Release 资产发布（单文件 < 2 GiB，根镜像 zstd 分卷上传）。
+    permissions:
+      contents: write
     env:
       UNIXNU_IPSW_JOBS: 16
       HOMEBREW_NO_AUTO_UPDATE: 1
@@ -214,12 +218,30 @@ jobs:
             ${{ steps.refs.outputs.work_dir }}/tree/.cache/fakeroot
             ${{ steps.refs.outputs.work_dir }}/tree/build/xnu
 
+      # 复用 package 工作流已生成并缓存的 Data seed（默认平台种子 00000001），
+      # 让完整包与 2026-12-22 的启动更新包共用同一个 Data 卷 UUID。
+      # 缓存不存在时不影响流程，prepare-macos-install.py 会新建种子。
+      - name: Restore saved Data seed
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.refs.outputs.work_dir }}/runtime/data.dbr
+            ${{ steps.refs.outputs.work_dir }}/runtime/inputs.json
+          key: data-seed-v3-ae5ce162888ee3eb-macos-${{ inputs.page_size }}
+
       - name: Prepare installation
         working-directory: UniXNU
         env:
           DEFCONFIG: ${{ steps.refs.outputs.defconfig }}
           UNIXNU_ROOT: ${{ github.workspace }}/UniXNU
+          LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
         run: |
+          # 与 package.yml 相同：未配置仓库 Secret 时回退到公开默认密码，
+          # 否则 prepare-macos-install.py 在需要新建 Data seed 时会直接退出。
+          if [ -z "${LAB_PASSWORD:-}" ]; then
+            export UNIXNU_LAB_PASSWORD="password"
+            echo "::warning::UNIXNU_LAB_PASSWORD is not set; using public default password 'password' for user 'unixnu'. Change it after first login!"
+          fi
           ./unixnu defconfig "$DEFCONFIG" -D ../device --os macos-27
           ./unixnu fetch --os macos-27
           if [ '${{ inputs.root_storage }}' = true ]; then
@@ -262,20 +284,39 @@ jobs:
           BUILD_ROOT_STORAGE: ${{ inputs.root_storage }}
           WORK_DIR: ${{ steps.refs.outputs.work_dir }}
         run: |
+          rm -rf artifacts
           mkdir -p artifacts
           cp "$WORK_DIR"/boot/boot*.img "$WORK_DIR/payload/payload.img" "$WORK_DIR/kernel/kernel.macho" "$WORK_DIR/package.manifest.json" artifacts/
           [ -f "$WORK_DIR/runtime/data.dbr" ] && cp "$WORK_DIR/runtime/data.dbr" artifacts/
           if [ "$BUILD_ROOT_STORAGE" = true ] && [ -f "$WORK_DIR/userdata/userdata-root.img" ]; then
             cp "$WORK_DIR/userdata/userdata-root.json" artifacts/
             zstd -T0 -3 --sparse "$WORK_DIR/userdata/userdata-root.img" -o artifacts/userdata-root.img.zst
+            rm -f "$WORK_DIR/userdata/userdata-root.img"
           fi
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: xiaomipad6sproMac-os修复麦克风无声等4个bug版-完整包-${{ inputs.page_size }}-${{ inputs.ram }}
-          path: artifacts/
-          compression-level: 0
-          retention-days: 1
+      - name: Publish full package as GitHub Release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGE_SIZE: ${{ inputs.page_size }}
+          RAM: ${{ inputs.ram }}
+        run: |
+          set -euo pipefail
+          cd artifacts
+          if [ -f userdata-root.img.zst ]; then
+            # GitHub Release 单个资产上限 2 GiB：把根镜像切成 1800 MiB 分卷
+            split -b 1800m -d -a 2 userdata-root.img.zst userdata-root.img.zst.part-
+            rm -f userdata-root.img.zst
+          fi
+          shasum -a 256 $(ls | grep -v '^SHA256SUMS.txt$') > SHA256SUMS.txt
+          cd ..
+          TAG="full-package-${PAGE_SIZE}-${RAM}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "小米平板6S Pro macOS 27 完整刷机包（四修复 ${PAGE_SIZE} ${RAM}）" \
+            --notes "由 sheng macOS lab 工作流编译，含四个修复：麦克风默认 2ms、正常重启清理 PMIC bootloader reason、蓝牙睡眠电源请求应答、显示待机 dpWorker 唤醒重试。以 .part-00 等结尾的分卷按编号顺序拼接即为 userdata-root.img.zst；全部文件用 SHA256SUMS.txt 校验。"
+          gh release upload "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
 
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -290,6 +331,7 @@ jobs:
 
       - name: Save build inputs
         if: always() && steps.build-images.outcome == 'success' && steps.build-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           key: sheng-macos27-nativemetal-v2-${{ inputs.page_size }}-${{ runner.os }}-${{ github.run_id }}
@@ -303,6 +345,7 @@ jobs:
 
       - name: Save kernel compile records
         if: always() && steps.build-images.outcome == 'success' && steps.kernel-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           key: ${{ steps.kernel-sdk.outputs.key }}-${{ github.run_id }}

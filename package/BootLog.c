@@ -2961,6 +2961,8 @@ static unsigned log_tag_group(const char *tag) {
 }
 static void log_groups_read(void) {
   log_group_on = 0;
+  uint32_t all = 0;
+  if (PE_parse_boot_argn("log-all", &all, sizeof all) && all == 1) log_group_on = (1u << LogGroups) - 1;
   for (unsigned g = 0; g < LogGroups; ++g) {uint32_t v = 0; if (PE_parse_boot_argn(log_group_arg[g], &v, sizeof v) && v == 1) log_group_on |= 1u << g;}
   log_gpu_on = !!(log_group_on & (1u << LogGpu));
   log_display_on = !!(log_group_on & (1u << LogDisplay));

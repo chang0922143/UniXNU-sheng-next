@@ -123,8 +123,9 @@ GitHub Actions，由 GitHub 提供的 macOS runner 执行，消耗你账号的�
 公开默认密码 `password`、自动登录并跳过首次设置；首次进入系统后应马上改密码。
 
 构建完成后，在本次运行的页面底部 **Artifacts**（构建产物）区域下载。
-只编 12GB 时产物名称类似 `images-macos-16k-12gb`；选 `all` 时名称是
-`images-macos-16k`，解压后选 **`boot-12gb.img`**。本工作流上传的是启动镜像、
+产物统一使用中文标识：`xiaomipad6sproMac-os修复麦克风无声等4个bug版-启动更新包-macos-16k-12gb`；
+选 `all` 时末尾是 `-all`，解压后选 **`boot-12gb.img`**。完整系统包由 `sheng macOS lab` 生成，名称是
+`xiaomipad6sproMac-os修复麦克风无声等4个bug版-完整包-16k-12gb`。本工作流上传的是启动镜像、
 payload、内核和构建清单；`installation-seed-*` 是 Data 种子备份，不是完整的
 `userdata-root.img`。上游默认产物只保留 1 天，下载后请自己保存。
 

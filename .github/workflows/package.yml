@@ -327,7 +327,7 @@ jobs:
       - name: images
         uses: actions/upload-artifact@v4
         with:
-          name: images-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}${{ inputs.ram == 'all' && '' || format('-{0}', inputs.ram) }}
+          name: xiaomipad6sproMac-os修复麦克风无声等4个bug版-启动更新包-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}-${{ inputs.ram }}
           retention-days: 1
           if-no-files-found: error
           path: |

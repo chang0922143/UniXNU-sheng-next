@@ -161,6 +161,13 @@ revision = "2407e9e0bd9a35406cc36f6d4cc71a01f91fbded"
 command = "python3 tomllib check on board.toml && kernel_args byte-length check (899 bytes < 1000)"
 result = "Enabled awdl=1 (AirDrop) and als=2 (QSH ALS auto-brightness with TFTP/FastRPC sensorspd and embedded OS3.0.305.0.WNXMIXM sensor configs) in macos-27.3-26C5035r kernel_args."
 
+[[area.evidence]]
+kind = "source"
+reference = ".github/workflows/macos-lab.yml"
+revision = "d18baeb4d365f5b53e9599e53c6fc3c16e4ea29b"
+command = "Updated private artifact upload names in package.yml and macos-lab.yml; verified porting-record.py check"
+result = "Renamed our private fork build artifacts to descriptive Chinese labels: full lab package 'xiaomipad6sproMac-os修复麦克风无声等4个bug版-完整包-${page_size}-${ram}' and package quick update 'xiaomipad6sproMac-os修复麦克风无声等4个bug版-启动更新包-${os}-${page_size}-${ram}'. Artifact contents and build behavior are unchanged; historical completed runs keep their old artifact names."
+
 [[area]]
 id = "firmware"
 status = "implemented"

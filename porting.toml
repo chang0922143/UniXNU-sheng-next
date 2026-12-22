@@ -168,6 +168,13 @@ revision = "d18baeb4d365f5b53e9599e53c6fc3c16e4ea29b"
 command = "Updated private artifact upload names in package.yml and macos-lab.yml; verified porting-record.py check"
 result = "Renamed our private fork build artifacts to descriptive Chinese labels: full lab package 'xiaomipad6sproMac-os修复麦克风无声等4个bug版-完整包-${page_size}-${ram}' and package quick update 'xiaomipad6sproMac-os修复麦克风无声等4个bug版-启动更新包-${os}-${page_size}-${ram}'. Artifact contents and build behavior are unchanged; historical completed runs keep their old artifact names."
 
+[[area.evidence]]
+kind = "source"
+reference = ".github/workflows/macos-lab.yml"
+revision = "24022f6908c505774fd066e8fdefd23007b37854"
+command = "Private fork CI change: publish the full lab package as GitHub Release assets (zstd split parts) instead of the 14 GB Actions artifact, restore the cached Data seed, add the default-password fallback for secret-less runs, and mark cache saves continue-on-error"
+result = "GitHub Free private repositories cap Actions artifact storage at 500 MB, so the 14 GB userdata-root image cannot be uploaded through actions/upload-artifact. The images job now requests contents: write, restores the data-seed-v3-ae5ce162888ee3eb-macos-16k cache saved by the package workflow so the full package shares Data UUID AF31C11C-249F-43C7-983E-0F49177B106A, falls back to the public default password when UNIXNU_LAB_PASSWORD is unset, splits userdata-root.img.zst into 1800 MiB release assets and publishes the artifacts with SHA256SUMS.txt."
+
 [[area]]
 id = "firmware"
 status = "implemented"

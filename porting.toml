@@ -1379,6 +1379,13 @@ revision = "2b40a2c0536be2c24b99a9dc94255519741e6e66"
 command = "python3 -m py_compile scripts/build-gop-legacy-display-27.py && python3 scripts/check-sensors-fastrpc-host.py && python3 scripts/check-qsh-als-host.py"
 result = "Compiled ShengAls.c and ShengTftp.c with -Oz for __PRELINK_TEXT headroom; USB stacks unchanged."
 
+[[area.evidence]]
+kind = "device"
+reference = "https://github.com/UniXNU/QcomDwc3/pull/5"
+revision = "6e011575d68aabbc1692eeefa4376aed9d2bf5c0"
+command = "Private branch feat/usb-host-hid adopts board PR UniXNU/UniXNU-sheng#283 and QcomDwc3 PR #5"
+result = "Updated the QcomDwc3 gitlink from 7c13943 to 6e01157 for macOS 27.3 xHCI host peripheral enumeration: service secondary interrupters from the controller work loop, reset DWC3 with both PHYs on role entry, force 5 Gbps GEN1, hold root ports awake during enumeration, and expose qcom_dwc3_format_diag() through kern.unixnu_usb_diag. Upstream PR reported on a 12 GiB sheng with a Samsung T7 SSD enumerating at 5 Gbps and mounting, with both plug orientations and a VIA hub tested; most devices behind a hub still failed later control transfers and USB HID keyboard/mouse receivers remain unverified on this private image. Companion board PR #283 names the AppleUSBXHCI methods and was only host-compiled upstream, not hardware-tested at that revision."
+
 [[area]]
 id = "network"
 status = "implemented"

@@ -2280,6 +2280,13 @@ revision = "2b4662bca3615c412d73f565cc78d0d57639986e"
 command = "python3 scripts/check-sheng-dp-host.py && python3 tomllib check on board.toml"
 result = "Enabled dp=3 in macos-27.3-26C5035r kernel_args (930 of 1000 bytes) for external DisplayPort UBWC 4.0 scanout; iPadOS overrides and packaging layout unchanged."
 
+[[area.evidence]]
+kind = "source"
+reference = "board.toml"
+revision = "04c4aedae913ed5e673cd38922c0065a73fd0b6d"
+command = "Private diagnostic manifest and kernel command line verified"
+result = "Private macOS diagnostic build adds log-all=1, diag=1 and log-bluetooth=3 alongside upstream log=1; command line is 963 bytes, below 1000. Normal upstream branches and hardware tuning stay intact."
+
 [[area]]
 id = "diagnostics"
 status = "implemented"

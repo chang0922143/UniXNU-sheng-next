@@ -298,8 +298,6 @@ path = "Payloads/kernel.macho"
 [boot]
 timeout = 3
 default = "xnu"
-[ui]
-theme = "daybreak"
 [kits]
 autoload = false
 {'' if firmware_loader else '[[driver]]' + chr(10) + 'path = "Payloads/DarwinBoot.efi"'}

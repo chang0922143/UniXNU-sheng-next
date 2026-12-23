@@ -1,4 +1,4 @@
-From 5ebc66a11c801ebce630171f9f0f9d1ff73e8764 Mon Sep 17 00:00:00 2001
+From 4188ce547a92f3b1b5741fd069ee0c04057027ea Mon Sep 17 00:00:00 2001
 From: chang0922143 <239981934+chang0922143@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 23:01:28 +0800
 Subject: [PATCH] feat(ui): add Daybreak firmware-style boot theme
@@ -10,7 +10,10 @@ Introduce opt-in [ui] theme = daybreak with flat graphite surface, amber selecti
  package/UniXNUPkg/Library/UniXNULib/Ui.c      |  20 +-
  .../UniXNUPkg/Library/UniXNULib/UiDaybreak.c  | 279 ++++++++++++++++++
  .../UniXNUPkg/Library/UniXNULib/UniXNULib.inf |   1 +
- 5 files changed, 334 insertions(+), 3 deletions(-)
+ scripts/unixnu/cli.py                         |   2 +-
+ scripts/unixnu/config.py                      |   4 +-
+ scripts/unixnu/payload.py                     |   4 +-
+ 8 files changed, 339 insertions(+), 8 deletions(-)
  create mode 100644 package/UniXNUPkg/Library/UniXNULib/UiDaybreak.c
 
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Config.c b/package/UniXNUPkg/Library/UniXNULib/Config.c
@@ -437,6 +440,49 @@ index 2128590..9d88d5e 100644
    UiOcLike.c
    Volume.c
  
+diff --git a/scripts/unixnu/cli.py b/scripts/unixnu/cli.py
+index 721605a..9a63e1b 100644
+--- a/scripts/unixnu/cli.py
++++ b/scripts/unixnu/cli.py
+@@ -35,7 +35,7 @@ def common():
+     p.add_argument('--skip-preflight', action='store_true', help='skip the board preflight scripts of the firmware step')
+     p.add_argument('--kernel', metavar='FILE', help='prelinked kernel Mach-O for the payload (default: the kernel step output)')
+     p.add_argument('--kernel-arg', action='append', metavar='NAME[=VALUE]', help='extra kernel boot argument (repeatable)')
+-    p.add_argument('--boot-menu-theme', metavar='THEME', help='boot menu theme: default or oc-like; or UNIXNU_BOOT_MENU_THEME')
++    p.add_argument('--boot-menu-theme', metavar='THEME', help='boot menu theme: default, oc-like or daybreak; or UNIXNU_BOOT_MENU_THEME')
+     p.add_argument('--trust-cache', metavar='FILE', help='trust cache bundle for the payload')
+     p.add_argument('--owner-trust-cache', metavar='FILE', help='owner-signed trust cache bundle that carries the original caches and extra modules; replaces --trust-cache and skips the board allow-list')
+     p.add_argument('--skip-setup', action='store_true', help='mark Setup as done in the Data seed, so the Hello pages are skipped (needs --data-ramdisk; optional)')
+diff --git a/scripts/unixnu/config.py b/scripts/unixnu/config.py
+index c278b08..cacf3f3 100644
+--- a/scripts/unixnu/config.py
++++ b/scripts/unixnu/config.py
+@@ -71,8 +71,8 @@ def load_build_options(args):
+             raise Error(f'{path}: target must be DEBUG or RELEASE')
+         if key == 'boot_menu_theme':
+             value = value.lower()
+-            if value not in ('default', 'oc-like'):
+-                raise Error(f'{path}: boot_menu_theme must be default or oc-like')
++            if value not in ('default', 'oc-like', 'daybreak'):
++                raise Error(f'{path}: boot_menu_theme must be default, oc-like or daybreak')
+         if key == 'gpu_backend':
+             value = value.lower()
+             if value not in ('native', 'm2v'):
+diff --git a/scripts/unixnu/payload.py b/scripts/unixnu/payload.py
+index d0431bc..2cc2811 100644
+--- a/scripts/unixnu/payload.py
++++ b/scripts/unixnu/payload.py
+@@ -257,8 +257,8 @@ def build(ctx, kernel=None):
+             command += ['--text-fixup', fixup]
+         run(command, cwd=ctx.tree, env=dict(os.environ, UNIXNU_UEFI=str(ctx.uefi or '')), log_file=ctx.logs / 'payload-adt.log')
+     theme = (getattr(args, 'boot_menu_theme', None) or os.environ.get('UNIXNU_BOOT_MENU_THEME') or spec.get('boot_menu_theme') or 'default').lower()
+-    if theme not in ('default', 'oc-like'):
+-        raise Error(f'boot_menu_theme must be default or oc-like, got {theme!r}')
++    if theme not in ('default', 'oc-like', 'daybreak'):
++        raise Error(f'boot_menu_theme must be default, oc-like or daybreak, got {theme!r}')
+     ui_block = f'[ui]\ntheme = "{theme}"\n' if theme != 'default' else ''
+     initrd = 'initrd = "Payloads/scratch-data.img"\n' if data else ''
+     loader = '' if spec.get('loader', 'firmware') == 'firmware' else '[[driver]]\npath = "Payloads/DarwinBoot.efi"\n'
 -- 
 2.55.0.windows.3
 

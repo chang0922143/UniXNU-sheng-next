@@ -684,6 +684,13 @@ revision = "cc0e1a3c33ded2696bb0fa172de8c6727ab4b139"
 command = "fastboot boot ci-51079645125/boot-8gb.img && ssh sysctl -n kern.unixnu_dp_status && python3 scripts/check-sheng-dp-host.py"
 result = "Verified live 4K@60Hz external DisplayPort + Dual-LM DPU 9.0 UBWC 4.0 + simultaneous PD charging with keyboard cover attached on sheng 8GB (Mi Monitor 3840x2160@60: stage=7 alt=1(5) lanes=4 rate=540000 aux ok=76 err=0 dpu active=1 dual=1 ubwc=1 flips=102 uflips=96 uerr=0 frames=1028 vblanks=1027 ur=1). Fixed dual->single LM mode-switch underrun (2560x1440@60 ur=2480/2481) by clearing MERGE_3D_2 and LM_5 before flush and always setting CTL_MERGE_3D_FLUSH + FLUSH_MERGE3D/LM5/DMA5 in dpDpuStopLocked() and dpDpuStartLocked()."
 
+[[area.evidence]]
+kind = "source"
+reference = "package/ShengDp.cpp"
+revision = "3eac55bd453aa6fc717e696c1db785f415e4ebe0"
+command = "Private branch review after syncing upstream 57c10652"
+result = "Private backport retained after upstream sync: dpWorker re-arms wakePending and retries after 50 ms when sheng_display_standby_wait_awake() returns false. Upstream external DP/UCSI changes are present; rebuilt-image regression still needed."
+
 [[area]]
 id = "input"
 status = "implemented"
@@ -1269,6 +1276,13 @@ command = "python3 scripts/build-bluetooth-userspace.py --help; QcaBluetooth#10 
 result = "Bumped drivers/QcaBluetooth to 2e10ce0cb3282d24ba511dc3ac11b9d108ec2073 (UniXNU/QcaBluetooth#10) and forwarded --pagesize (default UNIXNU_PAGE_SIZE, fallback 16384) to build-userland.py for 16 KiB macOS AirDrop/Bluetooth codesigning. Python AST and --help checks PASS."
 
 
+
+[[area.evidence]]
+kind = "source"
+reference = "package/BluetoothProbe.cpp"
+revision = "3eac55bd453aa6fc717e696c1db785f415e4ebe0"
+command = "Private branch review after syncing upstream 57c10652"
+result = "Private backport retained after upstream sync: sleep-quiesced worker answers power requests without ungating UART14 or waking WCN rails. Upstream 61dec8a UCSI/charging updates coexist; rebuilt-image regression still needed."
 
 [[area]]
 id = "usb"
@@ -1966,6 +1980,13 @@ reference = "package/ShengBattmgr.c"
 revision = "d00c73e6ce985b3b080162577f120ec33546fb52"
 command = "python3 scripts/check-battery-host.py && python3 scripts/check-charge-thermal-host.py && python3 scripts/check-charger-auth-host.py && python3 scripts/check-power-policy-host.py && python3 scripts/check-log-formats.py"
 result = "Removed non-stock automatic 0xda (XM_PROP_DAM_OVPGATE) and 0xe4 toggle workarounds from ShengBattmgr and ShengBattery so keyboard cover attachment sends only OP_BOARD_SET(0xe4, 1/0) on real cover attach/detach, matching official sheng-u-oss nanosic_platform.c and main_charge.c 1:1. All host ASan/UBSan suites PASS."
+
+[[area.evidence]]
+kind = "source"
+reference = "package/BootReset.c"
+revision = "3eac55bd453aa6fc717e696c1db785f415e4ebe0"
+command = "Private branch review after syncing upstream 57c10652"
+result = "Private backport retained after upstream sync: clean restart/halt clears pre-armed PMIC SDAM48 bootloader reason while true watchdog recovery remains. Upstream charging/power-tree updates are present; rebuilt-image regression still needed."
 
 [[area]]
 id = "packaging"

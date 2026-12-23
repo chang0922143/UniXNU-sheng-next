@@ -1,4 +1,4 @@
-From f10dfe03cbcc1b669c0367cd90950d8f63004bb5 Mon Sep 17 00:00:00 2001
+From d0486c4f4561bf6c854ba9d9add199be146a9d48 Mon Sep 17 00:00:00 2001
 From: chang0922143 <239981934+chang0922143@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 23:01:28 +0800
 Subject: [PATCH] feat(ui): add Daybreak firmware-style boot theme
@@ -11966,7 +11966,7 @@ index 30cbb96..1a13ce6 100644
      return;
 diff --git a/package/UniXNUPkg/Library/UniXNULib/UiDaybreak.c b/package/UniXNUPkg/Library/UniXNULib/UiDaybreak.c
 new file mode 100644
-index 0000000..fe2e3cf
+index 0000000..d4dedad
 --- /dev/null
 +++ b/package/UniXNUPkg/Library/UniXNULib/UiDaybreak.c
 @@ -0,0 +1,388 @@
@@ -12164,12 +12164,12 @@ index 0000000..fe2e3cf
 +
 +STATIC UINTN
 +DrawAny (
-+  IN UNIXNU_UI *Ui, IN UINTN X, IN UINTN Y, IN CONST CHAR16 *Text,
++  IN UNIXNU_UI *Ui, IN UINTN X, IN UINTN Y, IN CONST CHAR16 *Text, IN UINTN AsciiScale,
 +  IN EFI_GRAPHICS_OUTPUT_BLT_PIXEL Fg, IN EFI_GRAPHICS_OUTPUT_BLT_PIXEL Bg, IN UINTN MaxW
 +  )
 +{
 +  if (HasCjk (Text)) return DrawAtlas (Ui, X, Y, Text, Fg, Bg, MaxW);
-+  return DrawLabel (Ui, X, Y, Text, MAX ((UINTN)1, Ui->Height / 600), Fg, Bg, MaxW);
++  return DrawLabel (Ui, X, Y, Text, MAX ((UINTN)1, AsciiScale), Fg, Bg, MaxW);
 +}
 +
 +STATIC UINTN
@@ -12224,7 +12224,7 @@ index 0000000..fe2e3cf
 +  E = &Config->Entries[Index];
 +  FillRect (Ui, X, Sy (Ui, 184), Sx (Ui, 890), Sy (Ui, 870), mBg);
 +  DrawAny (Ui, X, Y, L"启动目标", Lab, mSoft, mBg, W);
-+  DrawAnyTitle (Ui, X, Sy (Ui, 255), LocalTitle (E->Title), MAX ((UINTN)2, Ui->Height / 240), mText, mBg, W);
++  DrawAnyTitle (Ui, X, Sy (Ui, 255), LocalTitle (E->Title), mText, mBg, W);
 +  DrawAny (Ui, X, Sy (Ui, 350), L"当前启动项", Lab, mSoft, mBg, W);
 +  Y = Sy (Ui, 430);
 +  FillRect (Ui, X, Y, W, 1, mLine);
@@ -12325,7 +12325,7 @@ index 0000000..fe2e3cf
 +  UnicodeSPrint (Num, sizeof (Num), L"%02u", (UINT32)Index + 1);
 +  DrawAny (Ui, X + Sx (Ui, 30), Y + H / 2 - Lab * 4, Num, Lab, Selected ? mAccent : mDim, Selected ? mSelA : mBg, 0);
 +  X2 = X + Sx (Ui, 142);
-+  DrawAnyTitle (Ui, X2, Y + (H - 32) / 2, LocalTitle (E->Title), MAX ((UINTN)2, Ui->Height / 300), Selected ? mText : mSoft, Selected ? mSelA : mBg, W - Sx (Ui, 250));
++  DrawAnyTitle (Ui, X2, Y + (H - 32) / 2, LocalTitle (E->Title), Selected ? mText : mSoft, Selected ? mSelA : mBg, W - Sx (Ui, 250));
 +  if (Selected) DrawDetail (Ui, Config, Index);
 +}
 +

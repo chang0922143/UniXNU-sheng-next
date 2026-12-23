@@ -130,6 +130,12 @@ jobs:
           ref: ${{ steps.refs.outputs.unixnu_ref }}
           path: UniXNU
           submodules: recursive
+
+      - name: Apply Daybreak launcher theme
+        run: |
+          git -C UniXNU apply "$GITHUB_WORKSPACE/device/next/patches/0001-feat-ui-add-Daybreak-firmware-style-boot-theme.patch"
+          git -C UniXNU diff --check
+
       - uses: actions/checkout@v4
         with:
           repository: UniXNU/NativeMetal

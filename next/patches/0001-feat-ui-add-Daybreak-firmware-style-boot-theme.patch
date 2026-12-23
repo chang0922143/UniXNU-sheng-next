@@ -1,0 +1,438 @@
+From 43122edbf0850c88fb58984162e568c45d438fe5 Mon Sep 17 00:00:00 2001
+From: chang0922143 <239981934+chang0922143@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 23:01:28 +0800
+Subject: [PATCH] feat(ui): add Daybreak firmware-style boot theme
+
+Introduce opt-in [ui] theme = daybreak with flat graphite surface, amber selection, truthful entry detail, countdown and status. Existing default and oc-like themes remain unchanged. Implements landscape renderer; Chinese glyph atlas and runtime backend state remain follow-up work.
+---
+ package/UniXNUPkg/Library/UniXNULib/Config.c  |   4 +-
+ .../UniXNUPkg/Library/UniXNULib/Internal.h    |  33 ++-
+ package/UniXNUPkg/Library/UniXNULib/Ui.c      |  20 +-
+ .../UniXNUPkg/Library/UniXNULib/UiDaybreak.c  | 275 ++++++++++++++++++
+ .../UniXNUPkg/Library/UniXNULib/UniXNULib.inf |   1 +
+ 5 files changed, 330 insertions(+), 3 deletions(-)
+ create mode 100644 package/UniXNUPkg/Library/UniXNULib/UiDaybreak.c
+
+diff --git a/package/UniXNUPkg/Library/UniXNULib/Config.c b/package/UniXNUPkg/Library/UniXNULib/Config.c
+index 59db487..70bf885 100644
+--- a/package/UniXNUPkg/Library/UniXNULib/Config.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Config.c
+@@ -1424,9 +1424,11 @@ ApplyRoot (
+     Config->Theme = UniXNUThemeDefault;
+   } else if (AsciiStriCmp (Theme, "oc-like") == 0) {
+     Config->Theme = UniXNUThemeOcLike;
++  } else if (AsciiStriCmp (Theme, "daybreak") == 0) {
++    Config->Theme = UniXNUThemeDaybreak;
+   } else {
+     Config->Theme = UniXNUThemeDefault;
+-    ConfigError (Config, "[ui] theme '%a' is not default or oc-like", Theme);
++    ConfigError (Config, "[ui] theme '%a' is not default, oc-like or daybreak", Theme);
+   }
+ 
+   List = TomlGet (Root, "driver");
+diff --git a/package/UniXNUPkg/Library/UniXNULib/Internal.h b/package/UniXNUPkg/Library/UniXNULib/Internal.h
+index e3a1220..65e155a 100644
+--- a/package/UniXNUPkg/Library/UniXNULib/Internal.h
++++ b/package/UniXNUPkg/Library/UniXNULib/Internal.h
+@@ -253,7 +253,8 @@ typedef enum {
+ //
+ typedef enum {
+   UniXNUThemeDefault,
+-  UniXNUThemeOcLike
++  UniXNUThemeOcLike,
++  UniXNUThemeDaybreak
+ } UNIXNU_THEME;
+ 
+ #define UNIXNU_PORTRAIT_BELOW_DEFAULT  800   ///< width/height in thousandths.
+@@ -617,6 +618,36 @@ UniXNUUiOcLikeDrawStatus (
+   IN CONST CHAR16   *Text
+   );
+ 
++//
++// Daybreak (UiDaybreak.c): restrained firmware-style landscape boot menu.
++//
++VOID
++UniXNUUiDaybreakInit (
++  IN  UNIXNU_CONFIG  *Config,
++  OUT UNIXNU_UI      *Ui
++  );
++
++VOID
++UniXNUUiDaybreakDrawFrame (
++  IN UNIXNU_UI      *Ui,
++  IN UNIXNU_CONFIG  *Config
++  );
++
++VOID
++UniXNUUiDaybreakDrawEntry (
++  IN UNIXNU_UI      *Ui,
++  IN UNIXNU_CONFIG  *Config,
++  IN UINTN          Index,
++  IN BOOLEAN        Selected
++  );
++
++VOID
++UniXNUUiDaybreakDrawStatus (
++  IN UNIXNU_UI      *Ui,
++  IN UINTN          Line,
++  IN CONST CHAR16   *Text
++  );
++
+ VOID
+ UniXNULogoRender (
+   OUT EFI_GRAPHICS_OUTPUT_BLT_PIXEL  *Buffer,
+diff --git a/package/UniXNUPkg/Library/UniXNULib/Ui.c b/package/UniXNUPkg/Library/UniXNULib/Ui.c
+index 30cbb96..1a13ce6 100644
+--- a/package/UniXNUPkg/Library/UniXNULib/Ui.c
++++ b/package/UniXNUPkg/Library/UniXNULib/Ui.c
+@@ -673,6 +673,8 @@ UniXNUUiInit (
+       Ui->Portrait = UniXNUUiChoosePortrait (Config->Layout, Config->PortraitBelow, Ui->Width, Ui->Height);
+       if (Ui->Theme == UniXNUThemeOcLike) {
+         UniXNUUiOcLikeInit (Config, Ui);
++      } else if (Ui->Theme == UniXNUThemeDaybreak) {
++        UniXNUUiDaybreakInit (Config, Ui);
+       } else if (Ui->Portrait) {
+         //
+         // The column is as wide as the short side: about 33 characters of
+@@ -699,7 +701,8 @@ UniXNUUiInit (
+       Ui->Height,
+       (UINT32)Ui->Scale,
+       Ui->Portrait ? "portrait" : "landscape",
+-      (Ui->Theme == UniXNUThemeOcLike) ? "oc-like" : "default"
++      (Ui->Theme == UniXNUThemeOcLike) ? "oc-like" :
++      (Ui->Theme == UniXNUThemeDaybreak) ? "daybreak" : "default"
+       );
+   } else if (Ui->Mode == UniXNUUiText) {
+     UniXNULog ("ui: text console %ux%u", (UINT32)Ui->TextColumns, (UINT32)Ui->TextRows);
+@@ -757,6 +760,11 @@ UniXNUUiDrawFrame (
+     return;
+   }
+ 
++  if (Ui->Theme == UniXNUThemeDaybreak) {
++    UniXNUUiDaybreakDrawFrame (Ui, Config);
++    return;
++  }
++
+   if (Ui->Portrait) {
+     DrawFramePortrait (Ui, Config);
+     return;
+@@ -870,6 +878,11 @@ UniXNUUiDrawEntry (
+     return;
+   }
+ 
++  if (Ui->Theme == UniXNUThemeDaybreak) {
++    UniXNUUiDaybreakDrawEntry (Ui, Config, Index, Selected);
++    return;
++  }
++
+   if (Ui->Portrait) {
+     DrawEntryPortrait (Ui, Config, Index, Selected);
+     return;
+@@ -931,6 +944,11 @@ UniXNUUiDrawStatus (
+     return;
+   }
+ 
++  if (Ui->Theme == UniXNUThemeDaybreak) {
++    UniXNUUiDaybreakDrawStatus (Ui, Line, Text);
++    return;
++  }
++
+   if (Ui->Portrait) {
+     DrawStatusPortrait (Ui, Line, Text);
+     return;
+diff --git a/package/UniXNUPkg/Library/UniXNULib/UiDaybreak.c b/package/UniXNUPkg/Library/UniXNULib/UiDaybreak.c
+new file mode 100644
+index 0000000..e006e2b
+--- /dev/null
++++ b/package/UniXNUPkg/Library/UniXNULib/UiDaybreak.c
+@@ -0,0 +1,275 @@
++/** @file
++  Daybreak: a restrained firmware-style boot menu for UniXNU.
++
++  Landscape presentation: flat graphite surface, thin rules, monochrome type
++  and one amber selection colour. The menu is driven entirely by the existing
++  UNIXNU_CONFIG and bitmap fonts; it needs no files from a boot volume.
++
++  This first implementation deliberately renders only the capabilities that
++  already exist in UniXNULib: entries, selection, countdown and status lines.
++  Chinese labels require the future pre-baked glyph atlas; non-ASCII falls
++  back to the existing '?' glyph, as in the upstream themes.
++
++  Copyright (c) 2026, UniXNU contributors. All rights reserved.
++  SPDX-License-Identifier: BSD-2-Clause-Patent
++**/
++
++#include "Internal.h"
++
++#define PIXEL(r, g, b)  { (b), (g), (r), 0 }
++
++STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mBg       = PIXEL (0x0D, 0x10, 0x13);
++STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mText     = PIXEL (0xE7, 0xE5, 0xDE);
++STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mSoft     = PIXEL (0x9A, 0xA2, 0xAD);
++STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mDim      = PIXEL (0x68, 0x72, 0x7E);
++STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mAccent   = PIXEL (0xE7, 0xA5, 0x4A);
++STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mLine     = PIXEL (0x29, 0x31, 0x3A);
++STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mLineSoft = PIXEL (0x1D, 0x24, 0x2C);
++STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mGood     = PIXEL (0x8D, 0xB9, 0x9A);
++STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mBad      = PIXEL (0xE1, 0x7A, 0x70);
++STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mSelA     = PIXEL (0x25, 0x22, 0x1D);
++STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mSelB     = PIXEL (0x15, 0x17, 0x1A);
++
++STATIC UINTN Sx (IN UNIXNU_UI *Ui, IN UINTN V) { return (UINTN)((UINT64)Ui->Width * V / 1920); }
++STATIC UINTN Sy (IN UNIXNU_UI *Ui, IN UINTN V) { return (UINTN)((UINT64)Ui->Height * V / 1200); }
++
++STATIC VOID
++FillRect (
++  IN UNIXNU_UI *Ui, IN UINTN X, IN UINTN Y, IN UINTN W, IN UINTN H,
++  IN EFI_GRAPHICS_OUTPUT_BLT_PIXEL Color
++  )
++{
++  if ((X >= Ui->Width) || (Y >= Ui->Height) || (W == 0) || (H == 0)) return;
++  W = MIN (W, Ui->Width - X); H = MIN (H, Ui->Height - Y);
++  Ui->Gop->Blt (Ui->Gop, &Color, EfiBltVideoFill, 0, 0, X, Y, W, H, 0);
++}
++
++STATIC UINTN GlyphIndex (IN CHAR16 C)
++{
++  return ((C >= 0x20) && (C <= 0x7E)) ? (C - 0x20) : ('?' - 0x20);
++}
++
++STATIC UINTN
++TextWidth (IN CONST CHAR16 *Text, IN UINTN Scale)
++{
++  UINTN I, W = 0;
++  for (I = 0; Text[I] != L'\0'; I++) W += gOcFontWidths[GlyphIndex (Text[I])] * Scale;
++  return W;
++}
++
++STATIC UINTN
++DrawLabel (
++  IN UNIXNU_UI *Ui, IN UINTN X, IN UINTN Y, IN CONST CHAR16 *Text, IN UINTN Scale,
++  IN EFI_GRAPHICS_OUTPUT_BLT_PIXEL Fg, IN EFI_GRAPHICS_OUTPUT_BLT_PIXEL Bg, IN UINTN MaxW
++  )
++{
++  UINTN Len = StrLen (Text), I, Row, Col, Sy2, Sx2;
++  UINTN W = 0, DrawLen = 0, CurX = 0, G, Adv, AdvPx, Base;
++  EFI_GRAPHICS_OUTPUT_BLT_PIXEL *Buf;
++  CONST UINT8 *Glyph;
++  if ((Len == 0) || (Scale == 0) || (X >= Ui->Width) || (Y + UNIXNU_OC_GLYPH_HEIGHT * Scale > Ui->Height)) return 0;
++  for (I = 0; I < Len; I++) {
++    AdvPx = gOcFontWidths[GlyphIndex (Text[I])] * Scale;
++    if ((W + AdvPx > Ui->Width - X) || ((MaxW > 0) && (W + AdvPx > MaxW))) break;
++    W += AdvPx; DrawLen++;
++  }
++  if ((DrawLen == 0) || (W == 0)) return 0;
++  Buf = AllocatePool (W * UNIXNU_OC_GLYPH_HEIGHT * Scale * sizeof (*Buf));
++  if (Buf == NULL) return 0;
++  for (I = 0; I < W * UNIXNU_OC_GLYPH_HEIGHT * Scale; I++) Buf[I] = Bg;
++  for (I = 0; I < DrawLen; I++) {
++    G = GlyphIndex (Text[I]); Glyph = gOcFontGlyphs[G]; Adv = gOcFontWidths[G];
++    for (Row = 0; Row < UNIXNU_OC_GLYPH_HEIGHT; Row++) for (Col = 0; Col < Adv; Col++) {
++      if ((Glyph[Row] & (0x80 >> Col)) == 0) continue;
++      Base = (Row * Scale) * W + CurX + Col * Scale;
++      for (Sy2 = 0; Sy2 < Scale; Sy2++) for (Sx2 = 0; Sx2 < Scale; Sx2++) Buf[Base + Sy2 * W + Sx2] = Fg;
++    }
++    CurX += Adv * Scale;
++  }
++  Ui->Gop->Blt (Ui->Gop, Buf, EfiBltBufferToVideo, 0, 0, X, Y, W, UNIXNU_OC_GLYPH_HEIGHT * Scale, 0);
++  FreePool (Buf);
++  return W;
++}
++
++STATIC UINTN
++DrawTitle (
++  IN UNIXNU_UI *Ui, IN UINTN X, IN UINTN Y, IN CONST CHAR16 *Text, IN UINTN Scale,
++  IN EFI_GRAPHICS_OUTPUT_BLT_PIXEL Fg, IN EFI_GRAPHICS_OUTPUT_BLT_PIXEL Bg, IN UINTN MaxW
++  )
++{
++  UINTN Len = StrLen (Text), I, Row, Col, Sy2, Sx2;
++  UINTN W = 0, DrawLen = 0, CurX = 0, G, Adv, AdvPx, Base, MaxCol;
++  EFI_GRAPHICS_OUTPUT_BLT_PIXEL *Buf;
++  CONST UINT8 *Glyph;
++  if ((Len == 0) || (Scale == 0) || (X >= Ui->Width) || (Y + UNIXNU_OC_MENU_GLYPH_HEIGHT * Scale > Ui->Height)) return 0;
++  for (I = 0; I < Len; I++) {
++    AdvPx = gOcMenuFontWidths[GlyphIndex (Text[I])] * Scale;
++    if ((W + AdvPx > Ui->Width - X) || ((MaxW > 0) && (W + AdvPx > MaxW))) break;
++    W += AdvPx; DrawLen++;
++  }
++  if ((DrawLen == 0) || (W == 0)) return 0;
++  Buf = AllocatePool (W * UNIXNU_OC_MENU_GLYPH_HEIGHT * Scale * sizeof (*Buf));
++  if (Buf == NULL) return 0;
++  for (I = 0; I < W * UNIXNU_OC_MENU_GLYPH_HEIGHT * Scale; I++) Buf[I] = Bg;
++  for (I = 0; I < DrawLen; I++) {
++    G = GlyphIndex (Text[I]); Glyph = gOcMenuFontGlyphs[G]; Adv = gOcMenuFontWidths[G];
++    MaxCol = MIN (Adv, (UINTN)8);
++    for (Row = 0; Row < UNIXNU_OC_MENU_GLYPH_HEIGHT; Row++) for (Col = 0; Col < MaxCol; Col++) {
++      if ((Glyph[Row] & (0x80 >> Col)) == 0) continue;
++      Base = (Row * Scale) * W + CurX + Col * Scale;
++      for (Sy2 = 0; Sy2 < Scale; Sy2++) for (Sx2 = 0; Sx2 < Scale; Sx2++) Buf[Base + Sy2 * W + Sx2] = Fg;
++    }
++    CurX += Adv * Scale;
++  }
++  Ui->Gop->Blt (Ui->Gop, Buf, EfiBltBufferToVideo, 0, 0, X, Y, W, UNIXNU_OC_MENU_GLYPH_HEIGHT * Scale, 0);
++  FreePool (Buf);
++  return W;
++}
++
++STATIC CONST CHAR16 *
++KindTag (IN CONST UNIXNU_ENTRY *Entry)
++{
++  switch (Entry->Type) {
++    case UniXNUEntryXnu:    return L"XNU";
++    case UniXNUEntryLinux:  return L"LINUX";
++    case UniXNUEntryAction: return L"ACTION";
++    default:                return L"EFI";
++  }
++}
++
++//
++// Right-hand detail column. It only reports fields which really exist in the
++// entry/config. Runtime health, hashes and rollback generations belong to a
++// later backend and are intentionally not fabricated here.
++//
++STATIC VOID
++DrawDetail (IN UNIXNU_UI *Ui, IN UNIXNU_CONFIG *Config, IN UINTN Index)
++{
++  UNIXNU_ENTRY *E;
++  UINTN X = Sx (Ui, 892), W = Sx (Ui, 815), Y = Sy (Ui, 200), Lab = MAX ((UINTN)1, Ui->Height / 600);
++  CHAR16 Buf[96];
++  if (Index >= Config->EntryCount) return;
++  E = &Config->Entries[Index];
++  FillRect (Ui, X, Sy (Ui, 184), Sx (Ui, 890), Sy (Ui, 870), mBg);
++  DrawLabel (Ui, X, Y, L"BOOT TARGET", Lab, mSoft, mBg, W);
++  DrawTitle (Ui, X, Sy (Ui, 255), E->Title, MAX ((UINTN)2, Ui->Height / 240), mText, mBg, W);
++  DrawLabel (Ui, X, Sy (Ui, 350), L"SELECTED BOOT ENTRY", Lab, mSoft, mBg, W);
++  Y = Sy (Ui, 430);
++  FillRect (Ui, X, Y, W, 1, mLine);
++  Y += Sy (Ui, 22);
++  DrawLabel (Ui, X, Y, L"TYPE", Lab, mDim, mBg, W);
++  DrawLabel (Ui, X + Sx (Ui, 190), Y, KindTag (E), Lab, mText, mBg, W - Sx (Ui, 190));
++  Y += Sy (Ui, 45); FillRect (Ui, X, Y, W, 1, mLineSoft); Y += Sy (Ui, 22);
++  if ((E->Path != NULL) && (E->Path[0] != L'\0')) {
++    DrawLabel (Ui, X, Y, L"PATH", Lab, mDim, mBg, W);
++    DrawLabel (Ui, X + Sx (Ui, 190), Y, E->Path, Lab, mText, mBg, W - Sx (Ui, 190));
++    Y += Sy (Ui, 45); FillRect (Ui, X, Y, W, 1, mLineSoft); Y += Sy (Ui, 22);
++  }
++  if (E->Type == UniXNUEntryAction && E->Action != UniXNUActionNone) {
++    const CHAR16 *A = (E->Action == UniXNUActionReset) ? L"RESTART" : (E->Action == UniXNUActionShutdown) ? L"SHUTDOWN" : (E->Action == UniXNUActionTools) ? L"TOOLS" : L"EXIT";
++    DrawLabel (Ui, X, Y, L"ACTION", Lab, mDim, mBg, W);
++    DrawLabel (Ui, X + Sx (Ui, 190), Y, A, Lab, mText, mBg, W - Sx (Ui, 190));
++    Y += Sy (Ui, 45); FillRect (Ui, X, Y, W, 1, mLineSoft); Y += Sy (Ui, 22);
++  }
++  UnicodeSPrint (Buf, sizeof (Buf), L"%u", (UINT32)Index + 1);
++  DrawLabel (Ui, X, Y, L"ENTRY", Lab, mDim, mBg, W);
++  DrawLabel (Ui, X + Sx (Ui, 190), Y, Buf, Lab, mText, mBg, W - Sx (Ui, 190));
++  Y += Sy (Ui, 45); FillRect (Ui, X, Y, W, 1, mLineSoft); Y += Sy (Ui, 22);
++  DrawLabel (Ui, X, Y, L"DEFAULT", Lab, mDim, mBg, W);
++  DrawLabel (Ui, X + Sx (Ui, 190), Y, (Index == Config->DefaultIndex) ? L"YES" : L"NO", Lab, (Index == Config->DefaultIndex) ? mGood : mSoft, mBg, W - Sx (Ui, 190));
++  Y = Sy (Ui, 828);
++  DrawLabel (Ui, X, Y, L"CORE  .  LOADER  .  DATA", Lab / 2 + 1, mDim, mBg, W);
++  DrawLabel (Ui, X, Y + Sy (Ui, 34), L"Plain boot keeps the Data volume unchanged.", Lab, mSoft, mBg, W);
++  Y = Sy (Ui, 940);
++  UnicodeSPrint (Buf, sizeof (Buf), L"%a", UNIXNU_VERSION_STRING);
++  DrawLabel (Ui, X + W - TextWidth (Buf, Lab), Y, Buf, Lab, mDim, mBg, W);
++}
++
++VOID
++UniXNUUiDaybreakInit (IN UNIXNU_CONFIG *Config, OUT UNIXNU_UI *Ui)
++{
++  Ui->Margin = Sx (Ui, 104);
++  Ui->Scale = (Config->Scale > 0) ? Config->Scale : MAX ((UINTN)1, Ui->Height / 600);
++  Ui->MenuLeft = Ui->Margin;
++  Ui->MenuWidth = Sx (Ui, 710);
++  Ui->MenuTop = Sy (Ui, 228);
++  Ui->RowHeight = Sy (Ui, 108);
++  Ui->FooterTop = Ui->Height - Sy (Ui, 82);
++  Ui->ContentTop = Ui->MenuTop;
++  Ui->ContentBottom = Ui->FooterTop;
++  Ui->VisibleRows = (Config->EntryCount > 0) ? Config->EntryCount : 1;
++}
++
++VOID
++UniXNUUiDaybreakDrawFrame (IN UNIXNU_UI *Ui, IN UNIXNU_CONFIG *Config)
++{
++  UINTN Lab = MAX ((UINTN)1, Ui->Height / 600), X = Ui->Margin, R = (UINTN)Ui->Width - X;
++  UINTN Y = Sy (Ui, 128), I, Size = Sy (Ui, 42);
++  EFI_GRAPHICS_OUTPUT_BLT_PIXEL *Logo;
++  CHAR16 Line[96];
++  if (Ui->Mode != UniXNUUiGraphics) return;
++  FillRect (Ui, 0, 0, Ui->Width, Ui->Height, mBg);
++  if (Config->ShowLogo) {
++    Logo = AllocatePool (Size * Size * sizeof (*Logo));
++    if (Logo != NULL) {
++      UniXNULogoRender (Logo, Size, mBg);
++      Ui->Gop->Blt (Ui->Gop, Logo, EfiBltBufferToVideo, 0, 0, X, Sy (Ui, 43), Size, Size, 0);
++      FreePool (Logo);
++    }
++  }
++  DrawLabel (Ui, X + Sy (Ui, 58), Sy (Ui, 42), Config->Title, MAX ((UINTN)2, Lab + 1), mText, mBg, 0);
++  UnicodeSPrint (Line, sizeof (Line), L"v%a", UNIXNU_VERSION_STRING);
++  DrawLabel (Ui, X + Sy (Ui, 58) + TextWidth (Config->Title, MAX ((UINTN)2, Lab + 1)) + Sy (Ui, 30), Sy (Ui, 53), Line, Lab, mDim, mBg, 0);
++  UnicodeSPrint (Line, sizeof (Line), L"%s", Config->SourceLabel);
++  DrawLabel (Ui, (TextWidth (Line, Lab) < R - X) ? R - TextWidth (Line, Lab) : X, Sy (Ui, 56), Line, Lab, mDim, mBg, 0);
++  FillRect (Ui, X, Y, R - X, 1, mLine);
++  FillRect (Ui, Sx (Ui, 814), Sy (Ui, 184), 1, Sy (Ui, 870), mLine);
++  DrawLabel (Ui, X, Sy (Ui, 198), L"BOOT MENU", Lab, mAccent, mBg, 0);
++  FillRect (Ui, X, Ui->FooterTop, R - X, 1, mLine);
++  DrawLabel (Ui, X, Ui->FooterTop + Sy (Ui, 31), L"UP/DOWN  VOLUME KEYS - SELECT     POWER KEY - CONFIRM", Lab, mDim, mBg, R - X);
++  UnicodeSPrint (Line, sizeof (Line), L"UniXNU  %a  /  Daybreak", UNIXNU_VERSION_STRING);
++  DrawLabel (Ui, R - TextWidth (Line, Lab), Ui->FooterTop + Sy (Ui, 31), Line, Lab, mDim, mBg, 0);
++  if (Config->Notice[0] != L'\0') DrawLabel (Ui, X, Sy (Ui, 1080), Config->Notice, Lab, mBad, mBg, R - X);
++  for (I = 0; I < Config->EntryCount; I++) UniXNUUiDaybreakDrawEntry (Ui, Config, I, I == Config->DefaultIndex);
++  DrawDetail (Ui, Config, Config->DefaultIndex);
++}
++
++VOID
++UniXNUUiDaybreakDrawEntry (IN UNIXNU_UI *Ui, IN UNIXNU_CONFIG *Config, IN UINTN Index, IN BOOLEAN Selected)
++{
++  UNIXNU_ENTRY *E;
++  UINTN X = Ui->MenuLeft, Y, W = Ui->MenuWidth, H = Ui->RowHeight, Lab = MAX ((UINTN)1, Ui->Height / 600), X2;
++  CHAR16 Num[8];
++  if (Index >= Config->EntryCount) return;
++  E = &Config->Entries[Index]; Y = Ui->MenuTop + Index * Ui->RowHeight;
++  FillRect (Ui, X, Y, W, H, mBg);
++  if (Selected) {
++    FillRect (Ui, X, Y + 1, W * 2 / 3, H - 2, mSelA);
++    FillRect (Ui, X + W * 2 / 3, Y + 1, W / 3, H - 2, mSelB);
++    FillRect (Ui, X, Y + 1, MAX ((UINTN)3, Sx (Ui, 4)), H - 2, mAccent);
++  }
++  FillRect (Ui, X, Y + H - 1, W, 1, mLineSoft);
++  UnicodeSPrint (Num, sizeof (Num), L"%02u", (UINT32)Index + 1);
++  DrawLabel (Ui, X + Sx (Ui, 30), Y + H / 2 - Lab * 4, Num, Lab, Selected ? mAccent : mDim, Selected ? mSelA : mBg, 0);
++  X2 = X + Sx (Ui, 142);
++  DrawTitle (Ui, X2, Y + (H - 10 * MAX ((UINTN)2, Ui->Height / 300)) / 2, E->Title, MAX ((UINTN)2, Ui->Height / 300), Selected ? mText : mSoft, Selected ? mSelA : mBg, W - Sx (Ui, 300));
++  if (Selected) DrawDetail (Ui, Config, Index);
++}
++
++VOID
++UniXNUUiDaybreakDrawStatus (IN UNIXNU_UI *Ui, IN UINTN Line, IN CONST CHAR16 *Text)
++{
++  UINTN Lab = MAX ((UINTN)1, Ui->Height / 600), X = Ui->Margin, Y;
++  if (Ui->Mode != UniXNUUiGraphics || Line >= STATUS_LINES || Text == NULL) return;
++  if (Line == 0) {
++    Y = Sy (Ui, 980);
++    DrawLabel (Ui, X, Y, Text, Lab + 1, mAccent, mBg, Ui->MenuWidth);
++    DrawLabel (Ui, X, Y + Sy (Ui, 34), L"PRESS ANY KEY TO PAUSE THE COUNTDOWN", Lab, mDim, mBg, Ui->MenuWidth);
++    FillRect (Ui, X, Sy (Ui, 1055), Ui->MenuWidth, 2, mLine);
++    if (StrnCmp (Text, L"Booting", 7) == 0) FillRect (Ui, X, Sy (Ui, 1055), Ui->MenuWidth * 68 / 100, 2, mAccent);
++  } else if (Line == 1) {
++    DrawLabel (Ui, X, Sy (Ui, 1106), Text, Lab, mAccent, mBg, (UINTN)Ui->Width - 2 * X);
++  } else {
++    DrawLabel (Ui, X, Ui->FooterTop - Sy (Ui, 26), Text, Lab, mBad, mBg, (UINTN)Ui->Width - 2 * X);
++  }
++}
+diff --git a/package/UniXNUPkg/Library/UniXNULib/UniXNULib.inf b/package/UniXNUPkg/Library/UniXNULib/UniXNULib.inf
+index 2128590..9d88d5e 100644
+--- a/package/UniXNUPkg/Library/UniXNULib/UniXNULib.inf
++++ b/package/UniXNUPkg/Library/UniXNULib/UniXNULib.inf
+@@ -27,6 +27,7 @@
+   Slice.c
+   Toml.c
+   Ui.c
++  UiDaybreak.c
+   UiOcLike.c
+   Volume.c
+ 
+-- 
+2.55.0.windows.3
+

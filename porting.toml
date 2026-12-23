@@ -189,6 +189,13 @@ revision = "2b4662bca3615c412d73f565cc78d0d57639986e"
 command = "python3 scripts/check-sheng-dp-host.py && python3 tomllib kernel_args length check (930 bytes < 1000)"
 result = "Enabled dp=3 in macos-27.3-26C5035r kernel_args (930 B < 1000 B) for USB-C DisplayPort Alt-Mode external display with DPU 9.0 UBWC 4.0 and INTF_0 VSync IRQ; host-verified only, awaiting on-device external monitor verification."
 
+[[area.evidence]]
+kind = "source"
+reference = ".github/workflows/macos-lab.yml"
+revision = "9c9681de19239eec31b20825046442638939ecff"
+command = "Private integration review after syncing upstream 57c10652"
+result = "Private fork retains descriptive Chinese artifact naming, Release-asset segmented publishing for full packages, saved Data-seed restore and password fallback, while adopting upstream QcomDwc3 61dec8a and board USB/UCSI/charging updates. Diagnostics build args stay private."
+
 [[area]]
 id = "firmware"
 status = "implemented"
@@ -2667,6 +2674,13 @@ reference = "package/tests/battmgr_host.c"
 revision = "d00c73e6ce985b3b080162577f120ec33546fb52"
 command = "python3 scripts/check-battery-host.py && python3 scripts/check-sheng-dp-host.py && python3 scripts/check-log-formats.py"
 result = "Removed deleted non-stock 0xda/0xe4 pulse cases from battmgr_host.c after aligning ShengBattmgr/ShengBattery 1:1 with official sheng-u-oss keyboard plugin behavior; all host ASan/UBSan suites PASS."
+
+[[area.evidence]]
+kind = "source"
+reference = "package/BootLog.c"
+revision = "9c9681de19239eec31b20825046442638939ecff"
+command = "Private diagnostic image build and manifest verification"
+result = "Added opt-in log-all=1 to enable all eight persistent BootLog groups. Private diagnostic board args also enable diag=1 and log-bluetooth=3; normal upstream boot arguments remain unchanged. The cloud build succeeded and manifest confirmed all four log switches."
 
 [[area]]
 id = "arm64e-os"

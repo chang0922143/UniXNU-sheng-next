@@ -1,4 +1,4 @@
-From 43122edbf0850c88fb58984162e568c45d438fe5 Mon Sep 17 00:00:00 2001
+From 5ebc66a11c801ebce630171f9f0f9d1ff73e8764 Mon Sep 17 00:00:00 2001
 From: chang0922143 <239981934+chang0922143@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 23:01:28 +0800
 Subject: [PATCH] feat(ui): add Daybreak firmware-style boot theme
@@ -8,9 +8,9 @@ Introduce opt-in [ui] theme = daybreak with flat graphite surface, amber selecti
  package/UniXNUPkg/Library/UniXNULib/Config.c  |   4 +-
  .../UniXNUPkg/Library/UniXNULib/Internal.h    |  33 ++-
  package/UniXNUPkg/Library/UniXNULib/Ui.c      |  20 +-
- .../UniXNUPkg/Library/UniXNULib/UiDaybreak.c  | 275 ++++++++++++++++++
+ .../UniXNUPkg/Library/UniXNULib/UiDaybreak.c  | 279 ++++++++++++++++++
  .../UniXNUPkg/Library/UniXNULib/UniXNULib.inf |   1 +
- 5 files changed, 330 insertions(+), 3 deletions(-)
+ 5 files changed, 334 insertions(+), 3 deletions(-)
  create mode 100644 package/UniXNUPkg/Library/UniXNULib/UiDaybreak.c
 
 diff --git a/package/UniXNUPkg/Library/UniXNULib/Config.c b/package/UniXNUPkg/Library/UniXNULib/Config.c
@@ -142,10 +142,10 @@ index 30cbb96..1a13ce6 100644
      return;
 diff --git a/package/UniXNUPkg/Library/UniXNULib/UiDaybreak.c b/package/UniXNUPkg/Library/UniXNULib/UiDaybreak.c
 new file mode 100644
-index 0000000..e006e2b
+index 0000000..30bb347
 --- /dev/null
 +++ b/package/UniXNUPkg/Library/UniXNULib/UiDaybreak.c
-@@ -0,0 +1,275 @@
+@@ -0,0 +1,279 @@
 +/** @file
 +  Daybreak: a restrained firmware-style boot menu for UniXNU.
 +
@@ -165,6 +165,7 @@ index 0000000..e006e2b
 +#include "Internal.h"
 +
 +#define PIXEL(r, g, b)  { (b), (g), (r), 0 }
++#define DAYBREAK_STATUS_LINES  3
 +
 +STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mBg       = PIXEL (0x0D, 0x10, 0x13);
 +STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mText     = PIXEL (0xE7, 0xE5, 0xDE);
@@ -377,7 +378,10 @@ index 0000000..e006e2b
 +  DrawLabel (Ui, X, Ui->FooterTop + Sy (Ui, 31), L"UP/DOWN  VOLUME KEYS - SELECT     POWER KEY - CONFIRM", Lab, mDim, mBg, R - X);
 +  UnicodeSPrint (Line, sizeof (Line), L"UniXNU  %a  /  Daybreak", UNIXNU_VERSION_STRING);
 +  DrawLabel (Ui, R - TextWidth (Line, Lab), Ui->FooterTop + Sy (Ui, 31), Line, Lab, mDim, mBg, 0);
-+  if (Config->Notice[0] != L'\0') DrawLabel (Ui, X, Sy (Ui, 1080), Config->Notice, Lab, mBad, mBg, R - X);
++  if (Config->Notice[0] != '\0') {
++    UnicodeSPrint (Line, sizeof (Line), L"%a", Config->Notice);
++    DrawLabel (Ui, X, Sy (Ui, 1080), Line, Lab, mBad, mBg, R - X);
++  }
 +  for (I = 0; I < Config->EntryCount; I++) UniXNUUiDaybreakDrawEntry (Ui, Config, I, I == Config->DefaultIndex);
 +  DrawDetail (Ui, Config, Config->DefaultIndex);
 +}
@@ -408,7 +412,7 @@ index 0000000..e006e2b
 +UniXNUUiDaybreakDrawStatus (IN UNIXNU_UI *Ui, IN UINTN Line, IN CONST CHAR16 *Text)
 +{
 +  UINTN Lab = MAX ((UINTN)1, Ui->Height / 600), X = Ui->Margin, Y;
-+  if (Ui->Mode != UniXNUUiGraphics || Line >= STATUS_LINES || Text == NULL) return;
++  if (Ui->Mode != UniXNUUiGraphics || Line >= DAYBREAK_STATUS_LINES || Text == NULL) return;
 +  if (Line == 0) {
 +    Y = Sy (Ui, 980);
 +    DrawLabel (Ui, X, Y, Text, Lab + 1, mAccent, mBg, Ui->MenuWidth);

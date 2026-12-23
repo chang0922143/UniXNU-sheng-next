@@ -1536,6 +1536,13 @@ revision = "d00c73e6ce985b3b080162577f120ec33546fb52"
 command = "clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I. tests/ucsi_host.cpp && ./a.out && python3 scripts/check-sheng-dp-host.py"
 result = "Pinned drivers/QcomDwc3 to 5682b962bc80047c974e0c369d6a745f932cf5af for strict 1:1 parity with official sheng-u-oss Linux drivers: gated UCSI GET_ALTERNATE_MODES (0x0c) behind UCSI_CAP_ALT_MODE_DETAILS (skipped when features=0), added UCSI_GET_ERROR_STATUS (0x13) on CCI_ERROR and post-ACK status change loop per ucsi.c, matched ps5169.c GPIO 7 suspend/50ms resume power cycle and Device-mode 0x04=0x44 config, aligned ALTMODE_PAN_EN delay to 20 ms per altmode-glink.c, and removed non-stock DP SET_UOR and hotplug PAN resend workarounds from ShengBattery.cpp. All host ASan/UBSan suites PASS."
 
+[[area.evidence]]
+kind = "source"
+reference = "board.toml"
+revision = "ff6bb211223293f1882aa9f3f7e5b7a8a6109cdd"
+command = "Private merge review: upstream QcomDwc3 61dec8a plus diagnostic logging arguments"
+result = "Private diagnostic branch adopts upstream 61dec8a USB host power-tree and UCSI/PS5169 fixes while retaining only additional logging boot arguments. Functional USB tuning is the upstream version."
+
 [[area]]
 id = "network"
 status = "implemented"

@@ -12,10 +12,19 @@ DEVICE = Path(__file__).resolve().parents[1]
 ROOT = Path(os.environ.get('UNIXNU_ROOT') or
             (DEVICE / tomllib.loads((DEVICE / 'board.toml').read_text())['package']['unixnu'])).resolve()
 sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(DEVICE / 'scripts'))
 from unixnu.cli import parser as cli_parser, prepare
 from unixnu.config import Context
 from unixnu.ipsw import Ipsw
 from unixnu.userdata import disk_blocks, image_size
+from root_release import write_context_snapshot
+
+
+def emit_root_snapshot(ctx, target):
+    if not target:
+        return
+    snapshot = write_context_snapshot(ctx, target)
+    print(f"root inputs fingerprint {snapshot['fingerprint']} -> {target}")
 
 
 def main():
@@ -23,6 +32,8 @@ def main():
     parser.add_argument('--reuse-policies', action='store_true', help='use the selected profile\'s signed root headers and public key')
     parser.add_argument('--allow-new-seed', action='store_true',
                         help='explicit first-install: generate a new Data seed when none is preserved (also accepts UNIXNU_ALLOW_NEW_SEED=1)')
+    parser.add_argument('--root-inputs', default=os.environ.get('UNIXNU_ROOT_INPUTS_PATH', ''),
+                        help='write the deterministic userdata-root input snapshot/fingerprint to this path')
     args = parser.parse_args()
     allow_new_seed = (args.allow_new_seed or
                       os.environ.get('UNIXNU_ALLOW_NEW_SEED', '').strip().lower() in ('1', 'true', 'yes', 'on'))
@@ -67,6 +78,7 @@ def main():
         if not has_policy_files(policies) and not has_policy_files(shipped_policies):
             raise SystemExit('Import the selected boot image policies with scripts/import-root-policies.py before reusing them')
         print('Reusing the selected profile signed root policy inputs.')
+        emit_root_snapshot(ctx, args.root_inputs)
         return
     policies.mkdir(parents=True, exist_ok=True)
     for window in ctx.board['userdata']['windows']:
@@ -84,6 +96,7 @@ def main():
                             '--window', f'{name}={raw}:{volume}'], check=True)
         finally:
             raw.unlink(missing_ok=True)
+    emit_root_snapshot(ctx, args.root_inputs)
 
 
 if __name__ == '__main__':

@@ -18,9 +18,13 @@ on:
         options: ["all", "8gb", "12gb", "16gb"]
         default: "all"
       root_storage:
-        description: Build the userdata root image
+        description: "Include the userdata root image: reuse the previously published root asset by URL+SHA when system inputs are unchanged, rebuild only when the fingerprint differs"
         type: boolean
         default: true
+      force_root_rebuild:
+        description: "Unconditionally rebuild and upload a new userdata-root image even if a published root asset matches the fingerprint (old releases are kept, never overwritten)"
+        type: boolean
+        default: false
       allow_new_seed:
         description: "Explicit FIRST installation: let prepare-macos-install.py generate a new Data seed when the cache is missing. Normal builds reuse the cached seed and fail on a cache miss instead of regenerating the Data UUID."
         type: boolean
@@ -245,6 +249,7 @@ jobs:
           UNIXNU_ROOT: ${{ github.workspace }}/UniXNU
           LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
           UNIXNU_ALLOW_NEW_SEED: ${{ inputs.allow_new_seed }}
+          UNIXNU_ROOT_INPUTS_PATH: ${{ github.workspace }}/root-inputs.json
         run: |
           # 与 package.yml 相同：未配置仓库 Secret 时回退到公开默认密码，
           # 否则 prepare-macos-install.py 在需要新建 Data seed 时会直接退出。
@@ -260,6 +265,34 @@ jobs:
             python3 ../device/scripts/prepare-macos-install.py --reuse-policies
           fi
 
+      - name: Plan userdata root reuse
+        id: root-plan
+        if: inputs.root_storage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_ROOT_REBUILD: ${{ inputs.force_root_rebuild }}
+        run: |
+          set -euo pipefail
+          mkdir -p root-release
+          FP=$(python3 -c 'import json; print(json.load(open("root-inputs.json"))["fingerprint"])')
+          # 查找历史不可变 release 中是否有相同指纹的 root-index-<fp>.json；
+          # discover 退出码 3 表示没有已发布匹配（首次构建），其它非零为真实错误。
+          if python3 device/scripts/root_release.py discover \
+               --repo "$GITHUB_REPOSITORY" --fingerprint "$FP" --out root-release/existing.json; then
+            :
+          else
+            rc=$?
+            if [ "$rc" -ne 3 ]; then exit "$rc"; fi
+          fi
+          FORCE_ARG=""
+          if [ "$FORCE_ROOT_REBUILD" = true ]; then FORCE_ARG="--force"; fi
+          python3 device/scripts/root_release.py plan \
+            --snapshot root-inputs.json \
+            --existing root-release/existing.json \
+            --out root-release/plan.json \
+            --github-output "$GITHUB_OUTPUT" \
+            $FORCE_ARG
+
       - name: Build images
         id: build-images
         working-directory: device
@@ -273,7 +306,7 @@ jobs:
             --uefi ../uefi-sheng
 
       - name: Build root storage
-        if: inputs.root_storage
+        if: inputs.root_storage && steps.root-plan.outputs.decision == 'build'
         working-directory: UniXNU
         run: |
           python3 - <<'PY'
@@ -292,13 +325,14 @@ jobs:
       - name: Stage device artifacts
         env:
           BUILD_ROOT_STORAGE: ${{ inputs.root_storage }}
+          ROOT_DECISION: ${{ steps.root-plan.outputs.decision }}
           WORK_DIR: ${{ steps.refs.outputs.work_dir }}
         run: |
           rm -rf artifacts
           mkdir -p artifacts
           cp "$WORK_DIR"/boot/boot*.img "$WORK_DIR/payload/payload.img" "$WORK_DIR/kernel/kernel.macho" "$WORK_DIR/package.manifest.json" artifacts/
           [ -f "$WORK_DIR/runtime/data.dbr" ] && cp "$WORK_DIR/runtime/data.dbr" artifacts/
-          if [ "$BUILD_ROOT_STORAGE" = true ] && [ -f "$WORK_DIR/userdata/userdata-root.img" ]; then
+          if [ "$BUILD_ROOT_STORAGE" = true ] && [ "$ROOT_DECISION" = build ] && [ -f "$WORK_DIR/userdata/userdata-root.img" ]; then
             cp "$WORK_DIR/userdata/userdata-root.json" artifacts/
             zstd -T0 -3 --sparse "$WORK_DIR/userdata/userdata-root.img" -o artifacts/userdata-root.img.zst
             rm -f "$WORK_DIR/userdata/userdata-root.img"
@@ -309,16 +343,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PAGE_SIZE: ${{ inputs.page_size }}
           RAM: ${{ inputs.ram }}
+          ROOT_DECISION: ${{ steps.root-plan.outputs.decision }}
+          ROOT_FP: ${{ steps.root-plan.outputs.fingerprint }}
         run: |
           set -euo pipefail
-          cd artifacts
-          if [ -f userdata-root.img.zst ]; then
-            # GitHub Release 单个资产上限 2 GiB：把根镜像切成 1800 MiB 分卷
-            split -b 1800m -d -a 2 userdata-root.img.zst userdata-root.img.zst.part-
-            rm -f userdata-root.img.zst
-          fi
-          shasum -a 256 $(ls | grep -v '^SHA256SUMS.txt$') > SHA256SUMS.txt
-          cd ..
+          ROOT_DECISION="${ROOT_DECISION:-none}"
           # 不可变发布：每个运行使用带日期和序号的新 tag；旧 release 一律保留，
           # 不执行 gh release delete / --cleanup-tag，上传也不带 --clobber。tag 已存在即中止，不覆盖旧包。
           TAG="full-package-${PAGE_SIZE}-${RAM}-$(date +%Y%m%d)-${GITHUB_RUN_NUMBER}"
@@ -326,10 +355,26 @@ jobs:
             echo "Release tag $TAG already exists; refusing to overwrite an immutable release" >&2
             exit 1
           fi
+          # root 镜像分卷与发布描述：system 指纹相同则直接引用旧 release 资产（URL+SHA），
+          # 只有指纹变化或显式 force_root_rebuild 才切分并上传新 root 资产。
+          python3 device/scripts/root_release.py finalize \
+            --artifacts artifacts \
+            --mode "$ROOT_DECISION" \
+            --fingerprint "${ROOT_FP:-}" \
+            --existing root-release/existing.json \
+            --snapshot root-inputs.json \
+            --tag "$TAG" --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" \
+            --page-size "$PAGE_SIZE" --ram "$RAM"
+          ROOT_NOTE=""
+          if [ "$ROOT_DECISION" = reuse ]; then
+            ROOT_NOTE=" 本次复用已发布 root 资产（指纹 ${ROOT_FP:0:12}），未重新生成/压缩/上传 userdata-root 镜像，详见 release.lock.json / parts.json。"
+          elif [ "$ROOT_DECISION" = build ]; then
+            ROOT_NOTE=" 本次包含新构建的 root 资产（指纹 ${ROOT_FP:0:12}），旧 root 资产保留不删。"
+          fi
           # 先建 draft，上传并由 SHA256SUMS.txt 覆盖全部资产后，再发布为 prerelease。
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
             --title "小米平板6S Pro macOS 27 完整刷机包（四修复 ${PAGE_SIZE} ${RAM}）" \
-            --notes "由 sheng macOS lab 工作流编译，含四个修复：麦克风默认 2ms、正常重启清理 PMIC bootloader reason、蓝牙睡眠电源请求应答、显示待机 dpWorker 唤醒重试。以 .part-00 等结尾的分卷按编号顺序拼接即为 userdata-root.img.zst；全部文件用 SHA256SUMS.txt 校验。"
+            --notes "由 sheng macOS lab 工作流编译，含四个修复：麦克风默认 2ms、正常重启清理 PMIC bootloader reason、蓝牙睡眠电源请求应答、显示待机 dpWorker 唤醒重试。以 .part-00 等结尾的分卷按编号顺序拼接即为 userdata-root.img.zst；全部文件用 SHA256SUMS.txt 校验。${ROOT_NOTE}"
           gh release upload "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY"
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
 

@@ -1,0 +1,65 @@
+name: Sheng 伴侣（macOS arm64 应用）
+
+on:
+  push:
+    branches:
+      - next/daybreak-boot-v2
+      - main
+    paths:
+      - 'apps/sheng-companion/**'
+      - '.github/workflows/sheng-companion.yml'
+  pull_request:
+    paths:
+      - 'apps/sheng-companion/**'
+      - '.github/workflows/sheng-companion.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sheng-companion-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/sheng-companion
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 查看工具链
+        run: |
+          sw_vers
+          uname -m
+          swift --version
+          xcodebuild -version
+
+      - name: 运行 Swift 单元测试
+        run: swift test
+
+      - name: 构建 arm64 未签名 .app
+        run: sh scripts/build-app.sh release
+
+      - name: 校验产物
+        run: |
+          set -eu
+          test -d build/ShengCompanion.app
+          test -f build/ShengCompanion-macos-arm64.zip
+          lipo -archs build/ShengCompanion.app/Contents/MacOS/ShengCompanion
+          ls -lh build/ShengCompanion-macos-arm64.zip
+          shasum -a 256 build/ShengCompanion-macos-arm64.zip | tee build/ShengCompanion-macos-arm64.zip.sha256
+
+      - name: 上传构建产物（zip + sha256）
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShengCompanion-macos-arm64
+          path: |
+            apps/sheng-companion/build/ShengCompanion-macos-arm64.zip
+            apps/sheng-companion/build/ShengCompanion-macos-arm64.zip.sha256
+          if-no-files-found: error
+          retention-days: 30

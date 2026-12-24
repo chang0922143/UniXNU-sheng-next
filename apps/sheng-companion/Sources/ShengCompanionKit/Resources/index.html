@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sheng 伴侣 · 文件互传</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f5f7;
+    --card: #ffffff;
+    --text: #1d1d1f;
+    --muted: #6e6e73;
+    --line: #d2d2d7;
+    --accent: #0071e3;
+    --accent-soft: rgba(0, 113, 227, 0.12);
+    --danger: #d70015;
+    --ok: #248a3d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161617;
+      --card: #1e1e20;
+      --text: #f5f5f7;
+      --muted: #a1a1a6;
+      --line: #3a3a3c;
+      --accent: #2997ff;
+      --accent-soft: rgba(41, 151, 255, 0.18);
+      --danger: #ff6961;
+      --ok: #30d158;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    padding: 20px 24px 12px;
+    max-width: 980px;
+    margin: 0 auto;
+  }
+  h1 { font-size: 22px; margin: 0 0 4px; font-weight: 650; }
+  .sub { color: var(--muted); font-size: 13px; }
+  main {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 0 24px 40px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; flex: 1; min-width: 180px; font-size: 14px; }
+  .crumbs button {
+    border: 0; background: transparent; color: var(--accent); cursor: pointer;
+    font: inherit; padding: 2px 4px; border-radius: 5px;
+  }
+  .crumbs button:hover { background: var(--accent-soft); }
+  .crumbs span.sep { color: var(--muted); }
+  button.btn {
+    font: inherit; font-size: 13px; border-radius: 7px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); padding: 6px 12px; cursor: pointer;
+  }
+  button.btn:hover { border-color: var(--accent); color: var(--accent); }
+  button.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.btn:disabled { opacity: 0.45; cursor: default; }
+  .drop {
+    margin: 14px;
+    padding: 22px 16px;
+    border: 1.5px dashed var(--line);
+    border-radius: 10px;
+    text-align: center;
+    color: var(--muted);
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+  .drop strong { color: var(--text); font-weight: 600; }
+  .progress-wrap { display: none; padding: 0 14px 12px; }
+  .progress-wrap.show { display: block; }
+  .progress-label { font-size: 12px; color: var(--muted); margin-bottom: 5px; display: flex; justify-content: space-between; gap: 12px; }
+  .progress-bar { height: 7px; background: var(--line); border-radius: 4px; overflow: hidden; }
+  .progress-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.08s linear; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-size: 12px; font-weight: 500; }
+  tr:last-child td { border-bottom: 0; }
+  td.name { white-space: normal; word-break: break-all; width: 100%; }
+  td.name a, td.name button.link {
+    color: var(--text); text-decoration: none; border: 0; background: transparent; padding: 0;
+    font: inherit; cursor: pointer; text-align: left;
+  }
+  td.name a:hover { color: var(--accent); text-decoration: underline; }
+  td.name button.link { color: var(--accent); }
+  td.size, td.time { color: var(--muted); font-size: 12px; }
+  .empty { padding: 26px 16px; text-align: center; color: var(--muted); font-size: 13px; }
+  .notice { margin-top: 12px; padding: 10px 12px; border-radius: 8px; font-size: 13px; display: none; white-space: pre-wrap; }
+  .notice.show { display: block; }
+  .notice.err { background: rgba(215, 0, 21, 0.10); color: var(--danger); }
+  .notice.ok { background: rgba(36, 138, 61, 0.12); color: var(--ok); }
+  .tips { margin-top: 14px; padding: 12px 14px; font-size: 12px; color: var(--muted); line-height: 1.7; }
+  .tips code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); }
+  @media (max-width: 600px) {
+    header, main { padding-left: 14px; padding-right: 14px; }
+    td.time, th.time { display: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sheng 伴侣 · 文件互传</h1>
+  <div class="sub">平板与这台 Windows 电脑直接互传文件。所有传输只在当前局域网内进行，不需要安装额外软件。</div>
+</header>
+<main>
+  <div class="card">
+    <div class="toolbar">
+      <div class="crumbs" id="crumbs"></div>
+      <input id="fileInput" type="file" multiple hidden>
+      <button class="btn primary" id="pickBtn" type="button">选择文件上传</button>
+      <button class="btn" id="refreshBtn" type="button">刷新</button>
+    </div>
+    <div class="drop" id="dropZone">
+      把文件拖到这里即可上传到当前目录，或点击上方 <strong>“选择文件上传”</strong>。支持一次选择/拖入多个文件，同名文件会被覆盖。
+    </div>
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-label"><span id="progressText">准备上传…</span><span id="progressPct">0%</span></div>
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+    </div>
+    <div id="notice" class="notice"></div>
+    <div id="listArea">
+      <div class="empty">正在读取文件列表…</div>
+    </div>
+  </div>
+  <div class="tips">
+    <div>点击文件夹进入下一级；点击文件名下载到 Windows 默认下载目录。</div>
+    <div>如果页面打不开：确认 Windows 与平板在同一个 Wi-Fi/局域网，并检查平板防火墙是否允许“Sheng伴侣”接受传入连接。</div>
+    <div>也可以直接用命令行（Windows PowerShell）：<code>curl.exe -T "D:\要传的文件.zip" "http://平板IP:端口/api/upload?path=&amp;name=file.zip"</code></div>
+    <div>安全提示：请只在可信的局域网使用；不需要时在平板应用里关闭文件服务。</div>
+  </div>
+</main>
+<script>
+(function () {
+  "use strict";
+  var token = new URLSearchParams(window.location.search).get("k") || "";
+  var cwd = "";
+  var busy = false;
+
+  var crumbs = document.getElementById("crumbs");
+  var listArea = document.getElementById("listArea");
+  var notice = document.getElementById("notice");
+  var dropZone = document.getElementById("dropZone");
+  var fileInput = document.getElementById("fileInput");
+  var pickBtn = document.getElementById("pickBtn");
+  var refreshBtn = document.getElementById("refreshBtn");
+  var progressWrap = document.getElementById("progressWrap");
+  var progressFill = document.getElementById("progressFill");
+  var progressText = document.getElementById("progressText");
+  var progressPct = document.getElementById("progressPct");
+
+  function withToken(url) {
+    if (!token) return url;
+    return url + (url.indexOf("?") === -1 ? "?" : "&") + "k=" + encodeURIComponent(token);
+  }
+
+  function joinPath(dir, name) {
+    if (!dir) return name;
+    return dir.replace(/\/+$/, "") + "/" + name;
+  }
+
+  function showNotice(message, kind) {
+    notice.textContent = message;
+    notice.className = "notice show " + (kind === "ok" ? "ok" : "err");
+  }
+
+  function clearNotice() {
+    notice.className = "notice";
+    notice.textContent = "";
+  }
+
+  function formatSize(bytes) {
+    var value = Number(bytes) || 0;
+    if (value >= 1024 * 1024 * 1024) return (value / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+    if (value >= 1024 * 1024) return (value / (1024 * 1024)).toFixed(1) + " MB";
+    if (value >= 1024) return (value / 1024).toFixed(1) + " KB";
+    return value + " B";
+  }
+
+  function formatTime(seconds) {
+    if (!seconds) return "";
+    var d = new Date(seconds * 1000);
+    function pad(n) { return n < 10 ? "0" + n : "" + n; }
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+
+  function renderCrumbs() {
+    crumbs.innerHTML = "";
+    var rootBtn = document.createElement("button");
+    rootBtn.type = "button";
+    rootBtn.textContent = "共享目录";
+    rootBtn.addEventListener("click", function () { load(""); });
+    crumbs.appendChild(rootBtn);
+    if (!cwd) return;
+    var parts = cwd.split("/").filter(Boolean);
+    var acc = "";
+    parts.forEach(function (part) {
+      var sep = document.createElement("span");
+      sep.className = "sep";
+      sep.textContent = "/";
+      crumbs.appendChild(sep);
+      acc = joinPath(acc, part);
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = part;
+      (function (path) {
+        btn.addEventListener("click", function () { load(path); });
+      })(acc);
+      crumbs.appendChild(btn);
+    });
+  }
+
+  function renderListing(data) {
+    listArea.innerHTML = "";
+    if (!data.entries || data.entries.length === 0) {
+      var empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "这个目录还是空的。把文件拖到上方区域开始上传。";
+      listArea.appendChild(empty);
+      return;
+    }
+    var table = document.createElement("table");
+    var head = document.createElement("tr");
+    ["名称", "大小", "修改时间"].forEach(function (label, index) {
+      var th = document.createElement("th");
+      th.textContent = label;
+      if (index === 1) th.className = "size";
+      if (index === 2) th.className = "time";
+      head.appendChild(th);
+    });
+    table.appendChild(head);
+    data.entries.forEach(function (entry) {
+      var tr = document.createElement("tr");
+      var tdName = document.createElement("td");
+      tdName.className = "name";
+      var full = joinPath(cwd, entry.name);
+      if (entry.isDirectory) {
+        var dirBtn = document.createElement("button");
+        dirBtn.type = "button";
+        dirBtn.className = "link";
+        dirBtn.textContent = "📁 " + entry.name;
+        dirBtn.addEventListener("click", function () { load(full); });
+        tdName.appendChild(dirBtn);
+      } else {
+        var link = document.createElement("a");
+        link.textContent = "📄 " + entry.name;
+        link.href = withToken("/download?path=" + encodeURIComponent(full));
+        link.setAttribute("download", entry.name);
+        tdName.appendChild(link);
+      }
+      var tdSize = document.createElement("td");
+      tdSize.className = "size";
+      tdSize.textContent = entry.isDirectory ? "文件夹" : formatSize(entry.size);
+      var tdTime = document.createElement("td");
+      tdTime.className = "time";
+      tdTime.textContent = formatTime(entry.modified);
+      tr.appendChild(tdName);
+      tr.appendChild(tdSize);
+      tr.appendChild(tdTime);
+      table.appendChild(tr);
+    });
+    listArea.appendChild(table);
+  }
+
+  function load(path) {
+    clearNotice();
+    renderCrumbs();
+    var url = withToken("/api/files?path=" + encodeURIComponent(path || ""));
+    fetch(url, { cache: "no-store" })
+      .then(function (resp) {
+        return resp.json().then(function (body) { return { ok: resp.ok, status: resp.status, body: body }; });
+      })
+      .then(function (result) {
+        if (!result.ok) {
+          throw new Error((result.body && result.body.error) || ("读取失败（" + result.status + "）"));
+        }
+        cwd = result.body.path || "";
+        renderCrumbs();
+        renderListing(result.body);
+      })
+      .catch(function (err) {
+        listArea.innerHTML = "";
+        var div = document.createElement("div");
+        div.className = "empty";
+        div.textContent = "无法读取目录：" + err.message;
+        listArea.appendChild(div);
+        showNotice("读取目录失败：" + err.message, "err");
+      });
+  }
+
+  function setProgress(visible, label, percent) {
+    progressWrap.className = visible ? "progress-wrap show" : "progress-wrap";
+    progressText.textContent = label || "";
+    progressPct.textContent = (percent || 0) + "%";
+    progressFill.style.width = Math.max(0, Math.min(100, percent || 0)) + "%";
+  }
+
+  function uploadFiles(fileList) {
+    var files = Array.prototype.slice.call(fileList || []);
+    if (busy || files.length === 0) return;
+    busy = true;
+    pickBtn.disabled = true;
+    refreshBtn.disabled = true;
+    clearNotice();
+    var index = 0;
+
+    function next() {
+      if (index >= files.length) {
+        busy = false;
+        pickBtn.disabled = false;
+        refreshBtn.disabled = false;
+        setProgress(false, "", 0);
+        fileInput.value = "";
+        showNotice("上传完成：" + files.length + " 个文件。", "ok");
+        load(cwd);
+        return;
+      }
+      var file = files[index];
+      var target = withToken("/api/upload?path=" + encodeURIComponent(cwd) + "&name=" + encodeURIComponent(file.name));
+      var xhr = new XMLHttpRequest();
+      xhr.open("PUT", target, true);
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      xhr.upload.onprogress = function (event) {
+        if (!event.lengthComputable) return;
+        var filePct = Math.round(event.loaded * 100 / Math.max(1, event.total));
+        var overall = Math.round(((index + event.loaded / Math.max(1, event.total)) * 100) / files.length);
+        setProgress(true, "正在上传 " + (index + 1) + "/" + files.length + "：" + file.name + "（" + formatSize(event.loaded) + " / " + formatSize(event.total) + "）", overall);
+        progressPct.textContent = filePct + "%";
+      };
+      xhr.onerror = function () {
+        finishError("网络错误或服务已停止：" + file.name);
+      };
+      xhr.onload = function () {
+        var body = {};
+        try { body = JSON.parse(xhr.responseText || "{}"); } catch (e) {}
+        if (xhr.status >= 200 && xhr.status < 300 && body.ok) {
+          index += 1;
+          next();
+        } else {
+          finishError("上传失败（" + xhr.status + "）：" + (body.error || file.name));
+        }
+      };
+      function finishError(message) {
+        busy = false;
+        pickBtn.disabled = false;
+        refreshBtn.disabled = false;
+        setProgress(false, "", 0);
+        showNotice(message, "err");
+      }
+      setProgress(true, "正在上传 " + (index + 1) + "/" + files.length + "：" + file.name, 0);
+      xhr.send(file);
+    }
+    next();
+  }
+
+  pickBtn.addEventListener("click", function () {
+    if (!busy) fileInput.click();
+  });
+  fileInput.addEventListener("change", function () {
+    uploadFiles(fileInput.files);
+  });
+  refreshBtn.addEventListener("click", function () {
+    if (!busy) load(cwd);
+  });
+
+  ["dragenter", "dragover"].forEach(function (type) {
+    dropZone.addEventListener(type, function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      dropZone.classList.add("over");
+    });
+  });
+  ["dragleave", "drop"].forEach(function (type) {
+    dropZone.addEventListener(type, function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      dropZone.classList.remove("over");
+    });
+  });
+  dropZone.addEventListener("drop", function (event) {
+    if (event.dataTransfer && event.dataTransfer.files) {
+      uploadFiles(event.dataTransfer.files);
+    }
+  });
+  dropZone.addEventListener("click", function () {
+    if (!busy) fileInput.click();
+  });
+  window.addEventListener("dragover", function (event) { event.preventDefault(); });
+  window.addEventListener("drop", function (event) { event.preventDefault(); });
+
+  load("");
+})();
+</script>
+</body>
+</html>

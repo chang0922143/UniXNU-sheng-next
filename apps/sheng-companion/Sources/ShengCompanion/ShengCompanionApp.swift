@@ -1,8 +1,19 @@
 import SwiftUI
+import Foundation
+import Darwin
 import ShengCompanionKit
 
 @main
 struct ShengCompanionApp: App {
+    init() {
+        AppLog.installCrashHandlers()
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "未知"
+        AppLog.info("===== Sheng 伴侣启动：版本 \(version)，pid \(getpid()) =====")
+        AppLog.info("应用路径：\(Bundle.main.bundlePath)")
+        AppLog.info("资源目录：\(Bundle.main.resourceURL?.path ?? "无")")
+        AppLog.info("诊断日志：\(AppLog.logPath)")
+    }
+
     var body: some Scene {
         WindowGroup("Sheng 伴侣") {
             RootView()

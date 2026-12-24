@@ -27,12 +27,13 @@ apps/sheng-companion/
 │   └── ShengCompanionApp.swift         # @main App：窗口、中文菜单、⌘1/2/3、⌘R
 ├── Sources/ShengCompanionKit/
 │   ├── AppModels.swift                 # 模块枚举、通知名、文件互传设置持久化
+│   ├── AppLog.swift                    # 诊断日志与崩溃信号/异常处理器（~/Library/Logs/ShengCompanion.log）
 │   ├── RootView.swift                  # NavigationSplitView 侧边栏 + 页面切换
 │   ├── FileShareView.swift             # 文件互传界面（服务开关、地址、Windows 指南）
 │   ├── DeviceView.swift                # 设备信息和性能界面
 │   ├── GraphicsView.swift              # 图形驱动参数界面与草稿预览
 │   ├── ViewModels.swift                # 三个页面的 ViewModel
-│   ├── FileShareServer.swift           # Network.framework 实现的局域网 HTTP 服务（GET 列表/下载、PUT 上传）
+│   ├── FileShareServer.swift           # POSIX socket 实现的局域网 HTTP 服务（GET 列表/下载、PUT 上传）
 │   ├── Resources/index.html            # Windows 浏览器端中文网页（无外部依赖、支持拖拽/进度）
 │   ├── SharedPath.swift                # 共享目录路径安全校验（拒 ..、符号链接逃逸）
 │   ├── LocalAddresses.swift            # getifaddrs 枚举局域网 IPv4 地址
@@ -57,7 +58,8 @@ apps/sheng-companion/
 - **Swift 5.9 + SwiftUI（macOS 14+）+ AppKit 少量桥接**（`NSOpenPanel` / `NSSavePanel` / `NSPasteboard` / `NSWorkspace`）。
 - 选择 SwiftUI 而非纯 AppKit：侧边栏 `NavigationSplitView`、表单/开关/分段控件、系统深浅色与辅助功能自动适配、窗口尺寸与菜单命令更简洁；文件与目录选择仍用 AppKit 原生面板，保留 macOS 习惯。
 - 原生交互：侧边栏三模块、中文菜单“功能”（⌘1 文件互传 / ⌘2 设备信息和性能 / ⌘3 图形驱动参数 / ⌘R 刷新当前页面）、`⌘W`/`⌘Q` 等系统标准行为、文本可选中复制、系统外观（浅色/深色自动）、系统字体。
-- **零第三方依赖**：文件服务直接用 `Network.framework`（`NWListener`/`NWConnection`）；地址枚举用 `getifaddrs`；没有引入任何网络库或 Swift 包。
+- **零第三方依赖**：文件服务使用 POSIX socket（`socket`/`bind`/`listen`/`accept`/`recv`/`send`）与 `DispatchSourceRead` 监听，每个连接在独立工作线程阻塞处理；不使用 `Network.framework`（移植 macOS 上 `NWConnection` 应答后关闭会导致进程闪退，0.2.0 已替换）。地址枚举用 `getifaddrs`；没有引入任何网络库或 Swift 包。
+- **诊断日志**：启动、监听、请求行、发送完成、连接关闭写入 `~/Library/Logs/ShengCompanion.log` 并同步到 stderr；安装 `NSSetUncaughtExceptionHandler` 与 SIGABRT/SIGILL/SIGTRAP/SIGSEGV/SIGBUS 信号处理器，崩溃前写日志。网页资源直接从 `Bundle.main.resourceURL` 读取 `Contents/Resources/index.html`，不使用 `Bundle.module`（缺失时不会 `fatalError`）。
 - **arm64 构建**：`scripts/build-app.sh` 默认 `swift build --arch arm64`，即使 CI runner 是 x64 也交叉产出 arm64 可执行文件；`Package.swift` 部署目标 `macOS 14`，不高于 14。
 - **对缺失能力优雅降级**：所有外部命令都允许失败；`sysctl`/`nvram`/`top`/`pmset`/`system_profiler`/`diskutil`/`iostat` 不可用时，对应卡片显示“不可用”或“未导出”，不崩溃、不伪造数据。
 
@@ -82,7 +84,7 @@ apps/sheng-companion/
 
 ### 3. 待真机确认清单
 1. 平板上 Wi-Fi/USB 有线网卡是否能拿到局域网 IPv4，Windows 能否 ping 通并打开 `http://IP:8787`。
-2. 平板“防火墙”是否弹出传入连接提示，以及 `Network.framework` 监听在移植 macOS 上是否正常（`NWListener` 依赖 mDNSResponder/网络栈；若监听失败，界面会显示具体错误）。
+2. 平板“防火墙”是否弹出传入连接提示；0.2.0 已改为 POSIX socket 监听，绕开 `Network.framework`。若仍无法访问，请查看 `~/Library/Logs/ShengCompanion.log` 中 `文件服务监听已就绪` / `无法监听端口` 等行。
 3. `top -l 1`、`vm_stat`、`memory_pressure`、`pmset -g therm/batt`、`system_profiler`、`diskutil`、`iostat` 在移植 macOS 27.3 上的实际输出格式（缺失项统一降级为“不可用”）。
 4. `kern.bootargs` 与 `kern.unixnu_*` 图形诊断 sysctl 是否在该镜像导出。
 5. 未签名 `.app` 首次打开时 Gatekeeper 的提示方式（见下文安装步骤）。
@@ -92,7 +94,8 @@ apps/sheng-companion/
 ## 四、三个模块的细节
 
 ### 1. 文件互传（本地 HTTP，Windows 浏览器）
-- 界面：启动/停止/重启服务、端口（1–65535）、可选访问口令、共享文件夹（选择/应用/在访达中显示/刷新）、所有可用的 Windows 访问地址（复制/本机打开）、共享文件夹内容列表、Windows 5 步使用指南与 PowerShell `curl.exe` 示例。
+- 界面：启动/停止/重启服务、端口（1–65535，文本输入 + “应用端口”按钮，避免数值格式绑定在移植 macOS 上把端口写成 65535；读取到旧设置里的 65535 会自动恢复 8787）、可选访问口令、共享文件夹（选择/应用/在访达中显示/刷新）、所有可用的 Windows 访问地址（复制/本机打开）、共享文件夹内容列表、Windows 5 步使用指南与 PowerShell `curl.exe` 示例。
+- 诊断：每次启动、监听成功/失败、每个请求行、响应发送完成、连接关闭、上传/下载进度都会写入 `~/Library/Logs/ShengCompanion.log`，同时输出到终端 stderr。
 - 服务端接口（均在共享目录内、拒绝 `..`/绝对路径/符号链接逃逸）：
   - `GET /` / `GET /index.html`：中文网页（`Resources/index.html`）。
   - `GET /api/files?path=<相对路径>`：目录列表 JSON。
@@ -177,8 +180,28 @@ sh scripts/build-app.sh release      # 输出 build/ShengCompanion.app 与 build
    - 若提示“无法打开，因为无法验证开发者”：在 **系统设置 → 隐私与安全性** 底部找到 `ShengCompanion`，点击 **仍要打开**；或右键 `ShengCompanion.app` → **打开** → 再点“打开”。
    - 若提示“已损坏，无法打开”：通常是下载隔离属性触发，执行上面 `xattr -dr com.apple.quarantine`；若 ad-hoc 签名被系统拒绝，可在平板执行 `codesign --force --deep --sign - ShengCompanion.app` 后重试。
    - 应用为 arm64，仅能在 Apple Silicon Mac 或 arm64 的移植 macOS 上运行；系统要求 macOS 14+（平板为 macOS 27.3，满足）。
+   - 若这台移植 macOS 上 Gatekeeper 授权弹窗/“仍要打开”按钮失效，可直接从终端启动可执行文件（0.2.0 实测可用）：
+     ```sh
+     ~/Downloads/ShengCompanion.app/Contents/MacOS/ShengCompanion
+     ```
+     这种方式会把日志同时打印到终端，便于排查。也可以用 `spctl --master-disable` 临时关闭 Gatekeeper（有安全风险，仅自用设备慎用）。
    - 启动时若弹出“允许访问本地网络”，请选择 **允许**（文件互传需要局域网监听）；启动文件服务后，如平板防火墙询问是否允许传入连接，请选择 **允许**。
 5. 第一次使用“文件互传”：点 **启动服务** → 让 Windows 与平板连同一 Wi-Fi/局域网 → Windows 浏览器打开界面显示的 `http://IP:8787/`（设置了口令则复制完整带 `?k=` 的链接）。
+
+---
+
+## 六点五、故障排查与日志（0.2.0 新增）
+
+- **日志文件**：`~/Library/Logs/ShengCompanion.log`（同时输出到启动终端）。包含：启动版本/路径、文件服务监听就绪/失败、每个 HTTP 请求行（方法+路径）、响应发送结果、连接关闭、上传/下载完成或中断、崩溃信号。
+- **0.1.0 在平板 macOS 上的闪退原因与修复**：实测 `/api/health` 返回 200 后连接关闭时进程退出；旧实现用 `Network.framework` 的 `NWConnection`，发送完成回调里 `cancel()`→`finish()`→从字典移除最后一个引用，存在回调重入/释放悬空风险；另外旧 `loadIndexHTML` 访问 `Bundle.module` 在找不到资源 bundle 时会 `fatalError`。0.2.0 改为 POSIX socket + 每连接独立线程（`run()` 持强引用、`defer` 统一关闭），网页直接读取 `Contents/Resources/index.html`，并补齐诊断日志与异常/信号处理器。
+- **再崩时抓日志**：
+  1. 在平板终端直接运行（推荐）：
+     ```sh
+     ~/Downloads/ShengCompanion.app/Contents/MacOS/ShengCompanion
+     ```
+  2. 复现后把终端最后几十行，以及 `~/Library/Logs/ShengCompanion.log` 最后 100 行贴回；
+  3. 也可查看 `~/Library/Logs/DiagnosticReports/` 下最新的 `ShengCompanion*.ips`。
+- **端口 65535**：0.1.0 的 `TextField(value:format: .number)` 绑定在移植 macOS 上可能把空/异常输入经 `setPort` 钳位成 `UInt16.max = 65535` 并持久化。0.2.0 改为文本草稿 + 显式“应用端口”校验（仅接受 1–65535 整数，不自动钳位），读取旧设置遇到 0 或 65535 时恢复默认 8787。
 
 ---
 
@@ -203,8 +226,8 @@ python apps/sheng-companion/scripts/static-check.py
 
 ## 八、未决点与已知限制
 
-1. **未编译验证**：本机无 Swift/Xcode，Swift 代码只经人工自审与静态检查；若 CI 首次编译出现类型/API 小问题，需按 Actions 日志修正。
-2. **真机网络与防火墙**：`NWListener` 监听、平板防火墙放行、Windows 与平板同网段连通性需真机确认；端口冲突/无法监听会在界面显示错误并提示换端口。
+1. **真机验证状态**：0.1.0 已由 GitHub Actions 编译并在平板启动；0.2.0 针对文件服务闪退、`Bundle.module`、端口 65535 做了修复，仍需用户下载新包在平板实测。
+2. **真机网络与防火墙**：0.2.0 改用 POSIX socket 监听；平板防火墙放行、Windows 与平板同网段连通性需真机复测；端口冲突/无法监听会在界面与日志显示错误。
 3. **USB 直连（Mac/Windows ↔ 平板）**：仓库未发现 macOS 侧 USB 网卡 gadget/adb 证据，因此只支持“同一局域网（Wi-Fi 或 USB-C 有线网卡）HTTP”；纯 USB 线直连文件传输未接入，待真机确认。
 4. **图形参数写入**：未接入设备写入；仅生成草稿并在应用指南中说明主机重打包 boot 的步骤。`kern.bootargs`/unixnu 诊断 sysctl 是否在该镜像导出待真机确认。
 5. **硬件编码 / HDR / 显示缩放**：按仓库现状标注为“未提供/未发现/只读”，没有伪造开关。

@@ -50,9 +50,15 @@ enum FileShareSettingsStore {
 
     static func load() -> FileShareSettings {
         guard let data = UserDefaults.standard.data(forKey: key),
-              let settings = try? JSONDecoder().decode(FileShareSettings.self, from: data) else {
+              var settings = try? JSONDecoder().decode(FileShareSettings.self, from: data) else {
             return FileShareSettings()
         }
+        // 旧版本数值输入框在移植 macOS 上可能把端口写成 UInt16 上限 65535；读回时修正为默认 8787。
+        if settings.port == 0 || settings.port == 65535 {
+            AppLog.warn("读取到异常端口 \(settings.port)，已恢复默认端口 8787")
+            settings.port = 8787
+        }
+        AppLog.info("读取文件互传设置：端口 \(settings.port)，共享目录 \(settings.sharedFolderPath)，口令\(settings.accessCode.isEmpty ? "关闭" : "开启")")
         return settings
     }
 

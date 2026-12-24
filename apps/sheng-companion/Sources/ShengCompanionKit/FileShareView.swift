@@ -5,6 +5,7 @@ import AppKit
 struct FileShareView: View {
     @ObservedObject var model: FileShareViewModel
     @State private var folderDraft: String = ""
+    @State private var portDraft: String = "8787"
 
     var body: some View {
         ScrollView {
@@ -22,11 +23,18 @@ struct FileShareView: View {
         }
         .onAppear {
             folderDraft = model.settings.sharedFolderPath
+            portDraft = String(model.settings.port)
             model.refreshAddresses()
             model.reloadSharedEntries()
         }
         .onChange(of: model.settings.sharedFolderPath) { _, newValue in
             folderDraft = newValue
+        }
+        .onChange(of: model.settings.port) { _, newValue in
+            let trimmed = portDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+            if Int(trimmed) != Int(newValue) {
+                portDraft = String(newValue)
+            }
         }
         .onReceive(Timer.publish(every: 4, on: .main, in: .common).autoconnect()) { _ in
             model.refreshAddresses()
@@ -83,7 +91,9 @@ struct FileShareView: View {
         Card(title: "文件服务", systemImage: "network") {
             HStack(spacing: 10) {
                 Button {
-                    model.toggleServer()
+                    if applyPort() {
+                        model.toggleServer()
+                    }
                 } label: {
                     Label(model.isRunning || model.isStarting ? "停止服务" : "启动服务",
                           systemImage: model.isRunning || model.isStarting ? "stop.fill" : "play.fill")
@@ -92,7 +102,9 @@ struct FileShareView: View {
                 .controlSize(.large)
 
                 Button {
-                    model.restartServer()
+                    if applyPort() {
+                        model.restartServer()
+                    }
                 } label: {
                     Label("重启服务", systemImage: "arrow.clockwise")
                 }
@@ -111,12 +123,12 @@ struct FileShareView: View {
             HStack(spacing: 14) {
                 Text("监听端口")
                     .foregroundStyle(.secondary)
-                TextField("端口", value: Binding<Int>(
-                    get: { Int(model.settings.port) },
-                    set: { model.setPort($0) }
-                ), format: .number)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 84)
+                TextField("端口", text: $portDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 84)
+                    .onSubmit { _ = applyPort() }
+                Button("应用端口") { _ = applyPort() }
+                    .controlSize(.small)
 
                 Text("访问口令（可选）")
                     .foregroundStyle(.secondary)
@@ -126,8 +138,8 @@ struct FileShareView: View {
             }
             .font(.callout)
 
-            if let runningPort, runningPort != model.settings.port {
-                Label("端口已修改为 \(model.settings.port)，当前仍在监听 \(runningPort)；点击“重启服务”后生效。",
+            if let runningPort, let draftPort = Int(portDraft.trimmingCharacters(in: .whitespacesAndNewlines)), draftPort != Int(runningPort) {
+                Label("端口输入为 \(draftPort)，当前仍在监听 \(runningPort)；点击“应用端口”并重启服务后生效。",
                       systemImage: "exclamationmark.triangle")
                     .font(.caption)
                     .foregroundStyle(.orange)
@@ -169,6 +181,18 @@ struct FileShareView: View {
                     .textSelection(.enabled)
             }
         }
+    }
+
+    @discardableResult
+    private func applyPort() -> Bool {
+        let trimmed = portDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let value = Int(trimmed), (1...65535).contains(value) else {
+            model.reportInvalidPort(trimmed)
+            return false
+        }
+        model.setPort(value)
+        portDraft = String(model.settings.port)
+        return true
     }
 
     private var localPreviewURL: String {

@@ -45,6 +45,7 @@ def check_required_files() -> None:
         "scripts/build-app.sh",
         "Sources/ShengCompanion/ShengCompanionApp.swift",
         "Sources/ShengCompanionKit/RootView.swift",
+        "Sources/ShengCompanionKit/AppLog.swift",
         "Sources/ShengCompanionKit/FileShareServer.swift",
         "Sources/ShengCompanionKit/Resources/index.html",
         "Tests/ShengCompanionTests/ShengCompanionTests.swift",
@@ -271,7 +272,7 @@ def check_workflow() -> None:
 
 def check_build_script() -> None:
     script = (APP_DIR / "scripts/build-app.sh").read_text(encoding="utf-8")
-    for token in ["--arch arm64", "codesign", "ditto", "Contents/Resources", "Info.plist", "swift build"]:
+    for token in ["--arch arm64", "codesign", "ditto", "Contents/Resources", "Info.plist", "swift build", "index.html"]:
         if token not in script:
             fail(f"build-app.sh 缺少关键字：{token}")
     if "arm64" in script and "swift build" in script and "ditto" in script:
@@ -387,6 +388,7 @@ def check_catalog_against_repo() -> None:
 def check_safety() -> None:
     service_files = [
         "ProcessRunner.swift",
+        "AppLog.swift",
         "FileShareServer.swift",
         "MetricsCollector.swift",
         "GraphicsService.swift",
@@ -410,6 +412,21 @@ def check_safety() -> None:
             fail(f"ShengCompanionApp.swift 缺少原生交互配置：{token}")
     if all(token in app_main for token in ["keyboardShortcut", "CommandMenu", "WindowGroup"]):
         ok("原生菜单/快捷键/窗口配置存在（CommandMenu + ⌘1/2/3/⌘R）")
+
+    server_text = (KIT / "FileShareServer.swift").read_text(encoding="utf-8")
+    server_problems: list[str] = []
+    if "Bundle.module" in server_text:
+        server_problems.append("仍引用 Bundle.module（资源缺失会 fatalError）")
+    if "import Network" in server_text or "NWListener" in server_text or "NWConnection(" in server_text:
+        server_problems.append("仍使用 Network.framework（0.2.0 应改为 POSIX socket）")
+    posix_tokens = ["Darwin.socket", "Darwin.bind", "Darwin.listen", "Darwin.accept", "DispatchSource.makeReadSource"]
+    missing_posix = [token for token in posix_tokens if token not in server_text]
+    if missing_posix:
+        server_problems.append(f"缺少 POSIX socket 关键调用：{missing_posix}")
+    if server_problems:
+        fail("FileShareServer.swift 检查失败：" + "；".join(server_problems))
+    else:
+        ok("FileShareServer 使用 POSIX socket，且不再引用 Bundle.module / Network.framework")
 
 
 def check_readme() -> None:

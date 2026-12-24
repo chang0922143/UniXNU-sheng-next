@@ -31,6 +31,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 cp "$BIN_DIR/ShengCompanion" "$APP/Contents/MacOS/ShengCompanion"
 cp packaging/Info.plist "$APP/Contents/Info.plist"
+# 直接把网页复制到 Contents/Resources/index.html，应用优先从这里读取，不依赖 Bundle.module 查找。
+cp Sources/ShengCompanionKit/Resources/index.html "$APP/Contents/Resources/index.html"
 
 # SwiftPM 的资源 bundle（含 Resources/index.html）必须放进 Contents/Resources，Bundle.module 才能找到。
 BUNDLE_COUNT=0

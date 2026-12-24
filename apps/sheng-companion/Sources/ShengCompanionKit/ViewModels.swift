@@ -84,10 +84,12 @@ final class FileShareViewModel: ObservableObject {
         guard server == nil else { return }
         guard settings.port >= 1 else {
             notice = "端口无效，请填写 1–65535。"
+            AppLog.warn("拒绝启动文件服务：端口无效 \(settings.port)")
             return
         }
         guard ensureSharedFolder() else { return }
         notice = ""
+        AppLog.info("请求启动文件服务：端口 \(settings.port)，共享目录 \(sharedFolderURL.path)，访问口令\(settings.accessCode.isEmpty ? "关闭" : "开启")")
         let srv = FileShareServer(
             rootURL: sharedFolderURL,
             port: settings.port,
@@ -131,10 +133,22 @@ final class FileShareViewModel: ObservableObject {
     }
 
     func setPort(_ rawPort: Int) {
-        let clamped = max(1, min(65535, rawPort))
-        if settings.port != UInt16(clamped) {
-            settings.port = UInt16(clamped)
+        guard (1...65535).contains(rawPort) else {
+            AppLog.warn("忽略无效端口：\(rawPort)")
+            notice = "端口需为 1–65535 的整数。"
+            return
         }
+        let newPort = UInt16(rawPort)
+        if settings.port != newPort {
+            AppLog.info("文件服务端口修改：\(settings.port) → \(newPort)")
+            settings.port = newPort
+        }
+    }
+
+    func reportInvalidPort(_ raw: String) {
+        let shown = raw.isEmpty ? "空" : raw
+        notice = "端口需为 1–65535 的整数（当前输入：\(shown)）。"
+        AppLog.warn("端口输入无效：\(shown)")
     }
 
     func chooseSharedFolder(_ url: URL) {

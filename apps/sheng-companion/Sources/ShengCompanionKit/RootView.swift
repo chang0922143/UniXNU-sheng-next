@@ -96,7 +96,7 @@ public struct RootView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            Text("Sheng 伴侣 0.1.0 · arm64")
+            Text("Sheng 伴侣 0.2.0 · arm64")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }

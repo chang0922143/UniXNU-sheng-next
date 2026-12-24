@@ -421,4 +421,6 @@ ramdisk_max_bytes = 199229440
 
 ["os_overrides"."macos-27.3-26C5035r"."bootimg"]
 "template" = false
-"max_image_bytes" = 202375168
+# Real boot_a/boot_b capacity from `fastboot getvar partition-size:boot` (0xC000000, 192 MiB); the boot image
+# must not exceed this. The encoded ramdisk budget stays at the separate 190 MiB [bootimg.image] ramdisk_max_bytes.
+"max_image_bytes" = 201326592

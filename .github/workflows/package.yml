@@ -28,9 +28,9 @@ on:
         type: string
         default: ""
       init_data:
-        description: "Create a NEW installation seed if no saved seed exists (macos / iPadOS 27)"
+        description: "Explicit FIRST installation: create a NEW Data seed if no preserved seed exists. Normal builds reuse the cached seed; a cache miss fails instead of generating a new Data UUID."
         type: boolean
-        default: true
+        default: false
       data_size_gib:
         description: "Optional Data partition size in GiB (empty: board.toml default)"
         type: string
@@ -141,6 +141,10 @@ jobs:
           repository: UniXNU/NativeMetal
           ref: ${{ steps.refs.outputs.nativemetal_ref }}
           path: NativeMetal
+      # Pinned uefi-sheng revision: f8cd5789 (PR #15, SEC does not persist the PMIC SDAM bootloader
+      # reboot reason). It is a verified descendant of 5ab39e04 (PR #12, 8/12/16 GiB RAM memory-map
+      # targets), so it already carries the RAM-target change; keep this ref identical to the one in
+      # macos-lab.yml. Ancestry confirmed with git merge-base: 5ab39e04 is an ancestor of f8cd5789.
       - uses: actions/checkout@v4
         with:
           repository: UniXNU/uefi-sheng

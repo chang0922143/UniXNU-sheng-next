@@ -21,6 +21,10 @@ on:
         description: Build the userdata root image
         type: boolean
         default: true
+      allow_new_seed:
+        description: "Explicit FIRST installation: let prepare-macos-install.py generate a new Data seed when the cache is missing. Normal builds reuse the cached seed and fail on a cache miss instead of regenerating the Data UUID."
+        type: boolean
+        default: false
       export_build_inputs:
         description: Export cached XNU objects and the SDK for a local build
         type: boolean
@@ -111,10 +115,14 @@ jobs:
           ref: ${{ steps.refs.outputs.nativemetal_ref }}
           path: NativeMetal
       - name: Check out firmware sources
+        # Pinned uefi-sheng revision: f8cd5789 (PR #15, SEC does not persist the PMIC SDAM bootloader
+        # reboot reason), matching package.yml. It replaces the older 5ab39e04 (PR #12, 8/12/16 GiB RAM
+        # targets): git merge-base confirms 5ab39e04 is an ancestor of f8cd5789, so this descendant still
+        # includes the PR #12 RAM memory-map targets along with PR #14's embedded-ramdisk mailbox.
         uses: actions/checkout@v4
         with:
           repository: UniXNU/uefi-sheng
-          ref: 5ab39e04dc2a06476681588376efde1631f2bb33
+          ref: f8cd5789f33614fabee0901fbb512b050efbaa58
           path: uefi-sheng
           submodules: false
       - uses: actions/setup-python@v5
@@ -220,7 +228,8 @@ jobs:
 
       # 复用 package 工作流已生成并缓存的 Data seed（默认平台种子 00000001），
       # 让完整包与 2026-12-22 的启动更新包共用同一个 Data 卷 UUID。
-      # 缓存不存在时不影响流程，prepare-macos-install.py 会新建种子。
+      # 缓存缺失时普通构建直接失败：prepare-macos-install.py 不会自动新建种子，
+      # 只有显式勾选 allow_new_seed（UNIXNU_ALLOW_NEW_SEED=1）才允许首次安装生成新 Data UUID。
       - name: Restore saved Data seed
         uses: actions/cache/restore@v4
         with:
@@ -235,6 +244,7 @@ jobs:
           DEFCONFIG: ${{ steps.refs.outputs.defconfig }}
           UNIXNU_ROOT: ${{ github.workspace }}/UniXNU
           LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD }}
+          UNIXNU_ALLOW_NEW_SEED: ${{ inputs.allow_new_seed }}
         run: |
           # 与 package.yml 相同：未配置仓库 Secret 时回退到公开默认密码，
           # 否则 prepare-macos-install.py 在需要新建 Data seed 时会直接退出。
@@ -309,14 +319,19 @@ jobs:
           fi
           shasum -a 256 $(ls | grep -v '^SHA256SUMS.txt$') > SHA256SUMS.txt
           cd ..
-          TAG="full-package-${PAGE_SIZE}-${RAM}"
+          # 不可变发布：每个运行使用带日期和序号的新 tag；旧 release 一律保留，
+          # 不执行 gh release delete / --cleanup-tag，上传也不带 --clobber。tag 已存在即中止，不覆盖旧包。
+          TAG="full-package-${PAGE_SIZE}-${RAM}-$(date +%Y%m%d)-${GITHUB_RUN_NUMBER}"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+            echo "Release tag $TAG already exists; refusing to overwrite an immutable release" >&2
+            exit 1
           fi
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+          # 先建 draft，上传并由 SHA256SUMS.txt 覆盖全部资产后，再发布为 prerelease。
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
             --title "小米平板6S Pro macOS 27 完整刷机包（四修复 ${PAGE_SIZE} ${RAM}）" \
             --notes "由 sheng macOS lab 工作流编译，含四个修复：麦克风默认 2ms、正常重启清理 PMIC bootloader reason、蓝牙睡眠电源请求应答、显示待机 dpWorker 唤醒重试。以 .part-00 等结尾的分卷按编号顺序拼接即为 userdata-root.img.zst；全部文件用 SHA256SUMS.txt 校验。"
-          gh release upload "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
 
       - uses: actions/upload-artifact@v4
         if: failure()

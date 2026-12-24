@@ -21,7 +21,11 @@ from unixnu.userdata import disk_blocks, image_size
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--reuse-policies', action='store_true', help='use the selected profile\'s signed root headers and public key')
+    parser.add_argument('--allow-new-seed', action='store_true',
+                        help='explicit first-install: generate a new Data seed when none is preserved (also accepts UNIXNU_ALLOW_NEW_SEED=1)')
     args = parser.parse_args()
+    allow_new_seed = (args.allow_new_seed or
+                      os.environ.get('UNIXNU_ALLOW_NEW_SEED', '').strip().lower() in ('1', 'true', 'yes', 'on'))
     subprocess.run([sys.executable, str(DEVICE / 'scripts/extract-files.py'),
                     '--device', str(DEVICE)], check=True)
     subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1] /
@@ -36,6 +40,14 @@ def main():
     if ctx.args.data_ramdisk and not seed.is_file():
         raise SystemExit(f'Preserved Data seed not found: {seed}')
     if not seed.exists():
+        # A missing Actions cache must never regenerate a new Data UUID on a normal build. Creating a
+        # seed is an explicit first-install operation only: --allow-new-seed or UNIXNU_ALLOW_NEW_SEED=1.
+        if not allow_new_seed:
+            raise SystemExit(
+                f'No preserved Data seed at {seed}. A cache miss must not regenerate the Data UUID automatically. '
+                'Restore the saved seed (Actions cache / runtime/data.dbr) or pass an existing installation with '
+                '--data-ramdisk; for an explicit FIRST installation set UNIXNU_ALLOW_NEW_SEED=1 (or --allow-new-seed) '
+                'and provide UNIXNU_LAB_PASSWORD.')
         password = os.environ.get('UNIXNU_LAB_PASSWORD', '')
         if not password or '\0' in password:
             raise SystemExit('Set UNIXNU_LAB_PASSWORD to create the macOS administrator account')

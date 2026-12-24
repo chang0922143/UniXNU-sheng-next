@@ -3,7 +3,7 @@ import Darwin
 
 /// 轻量日志：同时写入 `~/Library/Logs/ShengCompanion.log` 与 stderr。
 /// 只用 POSIX 文件描述符加锁写入，避免 FileHandle / 重入问题；任何日志失败都不影响主流程。
-enum AppLog {
+public enum AppLog {
     private static let lock = NSLock()
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -20,10 +20,10 @@ enum AppLog {
         return home.appendingPathComponent("Library/Logs/ShengCompanion.log")
     }()
 
-    static var logPath: String { logURL.path }
+    public static var logPath: String { logURL.path }
 
     /// 安装未捕获异常 / 崩溃信号处理器，并初始化日志文件。重复调用安全。
-    static func installCrashHandlers() {
+    public static func installCrashHandlers() {
         let fm = FileManager.default
         do {
             try fm.createDirectory(at: logURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -54,10 +54,10 @@ enum AppLog {
         signal(SIGBUS, shengCrashSignalHandler)
     }
 
-    static func info(_ message: String) { write(level: "INFO", message) }
-    static func warn(_ message: String) { write(level: "WARN", message) }
-    static func error(_ message: String) { write(level: "ERROR", message) }
-    static func exception(_ message: String) { write(level: "EXCEPTION", message) }
+    public static func info(_ message: String) { write(level: "INFO", message) }
+    public static func warn(_ message: String) { write(level: "WARN", message) }
+    public static func error(_ message: String) { write(level: "ERROR", message) }
+    public static func exception(_ message: String) { write(level: "EXCEPTION", message) }
 
     private static func write(level: String, _ message: String) {
         lock.lock()

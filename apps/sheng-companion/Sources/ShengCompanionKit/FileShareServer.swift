@@ -116,7 +116,7 @@ final class FileShareServer: @unchecked Sendable {
             self?.acceptConnections()
         }
         source.setCancelHandler {
-            Darwin.close(fd)
+            _ = Darwin.close(fd)
         }
 
         lock.lock()
@@ -195,7 +195,7 @@ final class FileShareServer: @unchecked Sendable {
         var copy = addr
         var host = [CChar](repeating: 0, count: 64)
         _ = withUnsafePointer(to: &copy.sin_addr) { ptr in
-            inet_ntop(AF_INET, ptr, &host, socklen_t(host.count))
+            inet_ntop(AF_INET, UnsafeRawPointer(ptr), &host, socklen_t(host.count))
         }
         let ip = host.withUnsafeBufferPointer { buffer -> String in
             guard let base = buffer.baseAddress else { return "?" }
